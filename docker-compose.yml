@@ -1,0 +1,23 @@
+# Local run with Postgres, same as Azure:  docker compose up --build
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: pipeline
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d pipeline"]
+      interval: 3s
+      retries: 10
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:app@db:5432/pipeline
+    ports: ["8000:8000"]
+    depends_on:
+      db:
+        condition: service_healthy

@@ -1,0 +1,134 @@
+[
+ {
+  "id": "9000",
+  "properties": {
+   "dealname": "Northwind platform expansion",
+   "dealstage": "appointmentscheduled",
+   "amount": "25000",
+   "hubspot_owner_id": "101",
+   "closedate": "2027-01-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-09T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9001",
+  "properties": {
+   "dealname": "Contoso renewal 2027",
+   "dealstage": "qualifiedtobuy",
+   "amount": "150000",
+   "hubspot_owner_id": "102",
+   "closedate": "2027-02-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-04T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9002",
+  "properties": {
+   "dealname": "Fabrikam platform expansion",
+   "dealstage": "presentationscheduled",
+   "amount": "12000",
+   "hubspot_owner_id": "103",
+   "closedate": "2027-03-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-26T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9003",
+  "properties": {
+   "dealname": "Tailspin renewal 2027",
+   "dealstage": "decisionmakerboughtin",
+   "amount": "12000",
+   "hubspot_owner_id": "101",
+   "closedate": "2027-01-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-23T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9004",
+  "properties": {
+   "dealname": "Litware platform expansion",
+   "dealstage": "contractsent",
+   "amount": "90000",
+   "hubspot_owner_id": "102",
+   "closedate": "2027-02-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-06T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9005",
+  "properties": {
+   "dealname": "Adatum renewal 2027",
+   "dealstage": "closedwon",
+   "amount": "90000",
+   "hubspot_owner_id": "103",
+   "closedate": "2027-03-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-26T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9006",
+  "properties": {
+   "dealname": "Proseware platform expansion",
+   "dealstage": "closedlost",
+   "amount": "12000",
+   "hubspot_owner_id": "101",
+   "closedate": "2027-01-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-16T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9007",
+  "properties": {
+   "dealname": "Wingtip renewal 2027",
+   "dealstage": "appointmentscheduled",
+   "amount": "65000",
+   "hubspot_owner_id": "102",
+   "closedate": "2027-02-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-24T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9008",
+  "properties": {
+   "dealname": "Woodgrove platform expansion",
+   "dealstage": "qualifiedtobuy",
+   "amount": "12000",
+   "hubspot_owner_id": "103",
+   "closedate": "2027-03-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-03T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9009",
+  "properties": {
+   "dealname": "Margie's renewal 2027",
+   "dealstage": "presentationscheduled",
+   "amount": "12000",
+   "hubspot_owner_id": "101",
+   "closedate": "2027-01-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-14T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9010",
+  "properties": {
+   "dealname": "Lucerne platform expansion",
+   "dealstage": "decisionmakerboughtin",
+   "amount": "65000",
+   "hubspot_owner_id": "102",
+   "closedate": "2027-02-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-22T10:00:00.000Z"
+  }
+ },
+ {
+  "id": "9011",
+  "properties": {
+   "dealname": "Trey renewal 2027",
+   "dealstage": "contractsent",
+   "amount": "90000",
+   "hubspot_owner_id": "103",
+   "closedate": "2027-03-15T00:00:00.000Z",
+   "hs_lastmodifieddate": "2026-11-26T10:00:00.000Z"
+  }
+ }
+]
