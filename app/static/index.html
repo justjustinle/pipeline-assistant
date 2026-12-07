@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline assistant</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
+    --accent: #2f5bd3; --accent-soft: #e8eefc; --warn: #b4540a; --warn-soft: #fdf1e6; --bad: #b3261e;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111417; --card: #1a1e23; --ink: #e8eaed; --muted: #9aa3ad; --line: #2b3138;
+      --accent: #7c9cf0; --accent-soft: #1f2a44; --warn: #f0a35e; --warn-soft: #3a2a1b; --bad: #f2867f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between;
+           padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+  h1 { font-size: 18px; margin: 0; }
+  .fresh { color: var(--muted); font-size: 13px; }
+  .fresh.stale { color: var(--warn); }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  label { font-size: 13px; color: var(--muted); }
+  select, input, button, textarea { font: inherit; color: inherit; }
+  select, input, textarea { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  button { border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .55; cursor: default; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+  .tile .label { color: var(--muted); font-size: 13px; }
+  .tile .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .note { color: var(--muted); font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .bar-row { display: grid; grid-template-columns: 150px 1fr 90px; gap: 10px; align-items: center; margin: 8px 0; font-size: 14px; }
+  .bar-track { background: var(--accent-soft); border-radius: 4px; height: 14px; overflow: hidden; }
+  .bar { background: var(--accent); height: 100%; border-radius: 4px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  td.num, th.num { text-align: right; }
+  .pill { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 12px; }
+  .empty { color: var(--muted); padding: 10px 0; }
+  .ask-form { display: flex; gap: 10px; }
+  .ask-form textarea { flex: 1; min-height: 44px; resize: vertical; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .examples button { font-size: 13px; padding: 3px 10px; }
+  .answer { margin-top: 16px; white-space: pre-wrap; }
+  .meta { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12px; }
+  .meta code { font-size: 12px; }
+  .error { color: var(--bad); }
+  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Pipeline assistant</h1>
+    <div class="fresh" id="fresh">Loading…</div>
+  </div>
+  <div class="controls">
+    <label for="owner">Viewing as</label>
+    <select id="owner">
+      <option value="">All owners</option>
+      <option value="101">Owner 101</option>
+      <option value="102">Owner 102</option>
+      <option value="103">Owner 103</option>
+    </select>
+    <button class="ghost" id="syncBtn" title="Pull the latest deals from HubSpot">Sync now</button>
+  </div>
+</header>
+
+<main>
+  <section class="tiles">
+    <div class="card tile"><div class="label">Open deals</div><div class="value" id="tOpen">–</div></div>
+    <div class="card tile"><div class="label">Open pipeline</div><div class="value" id="tAmount">–</div><div class="note" id="tMissing"></div></div>
+    <div class="card tile"><div class="label">Stalled deals</div><div class="value" id="tStalled">–</div><div class="note" id="tStalledNote"></div></div>
+    <div class="card tile"><div class="label">Stalled value</div><div class="value" id="tStalledAmt">–</div></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2>Open pipeline by stage</h2>
+      <div id="stages"></div>
+    </div>
+    <div class="card">
+      <h2>
+        <span>Stalled deals</span>
+        <span><label for="days">No update in</label>
+          <select id="days">
+            <option>7</option><option selected>14</option><option>21</option><option>30</option><option>60</option>
+          </select> <label>days</label></span>
+      </h2>
+      <div id="stalled"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Ask the assistant</h2>
+    <form class="ask-form" id="askForm">
+      <textarea id="question" maxlength="500" placeholder="e.g. Which of my deals have gone quiet, and what are they worth?"></textarea>
+      <button type="submit" id="askBtn">Ask</button>
+    </form>
+    <div class="examples">
+      <button class="ghost" type="button">What's my open pipeline by stage?</button>
+      <button class="ghost" type="button">Which deals have gone quiet for 2 weeks?</button>
+      <button class="ghost" type="button">Tell me about deal 9001</button>
+    </div>
+    <div id="answerBox"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const money = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const STAGE_NAMES = {
+  appointmentscheduled: "Appointment scheduled", qualifiedtobuy: "Qualified to buy",
+  presentationscheduled: "Presentation scheduled", decisionmakerboughtin: "Decision maker bought in",
+  contractsent: "Contract sent", closedwon: "Closed won", closedlost: "Closed lost",
+};
+const stageName = (s) => STAGE_NAMES[s] || s;
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function headers(extra = {}) {
+  const h = { ...extra };
+  const owner = $("owner").value;
+  if (owner) h["X-Owner-Id"] = owner;
+  return h;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: headers(opts.headers) });
+  let body = null;
+  try { body = await res.json(); } catch { /* not JSON */ }
+  if (!res.ok) {
+    const err = new Error((body && body.detail) || `${res.status} ${res.statusText}`);
+    err.status = res.status;
+    err.traceId = res.headers.get("X-Trace-Id");
+    throw err;
+  }
+  return body;
+}
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove("show"), 3000);
+}
+
+function ago(iso) {
+  if (!iso) return null;
+  const d = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : iso + "Z");
+  const mins = Math.round((Date.now() - d) / 60000);
+  if (mins < 1) return { text: "just now", mins };
+  if (mins < 60) return { text: `${mins} min ago`, mins };
+  const h = Math.round(mins / 60);
+  if (h < 48) return { text: `${h} h ago`, mins };
+  return { text: `${Math.round(h / 24)} days ago`, mins };
+}
+
+function showFreshness(asOf) {
+  const el = $("fresh");
+  const a = ago(asOf);
+  if (!a) {
+    el.textContent = "No successful sync yet. Press Sync now to load deals.";
+    el.className = "fresh stale";
+    return;
+  }
+  el.textContent = `Data as of ${new Date(asOf + (asOf.endsWith("Z") ? "" : "Z")).toLocaleString()} (${a.text})`;
+  el.className = "fresh" + (a.mins > 30 ? " stale" : "");
+}
+
+function renderSummary(s) {
+  $("tOpen").textContent = s.open_deals;
+  $("tAmount").textContent = money.format(s.total_open_amount);
+  $("tMissing").textContent = s.missing_amount ? `${s.missing_amount} deal(s) have no amount` : "";
+  const max = Math.max(1, ...s.by_stage.map((r) => r.amount));
+  $("stages").innerHTML = s.by_stage.length
+    ? s.by_stage.map((r) => `
+        <div class="bar-row">
+          <div>${esc(stageName(r.stage))}<div class="sub">${r.count} deal${r.count === 1 ? "" : "s"}</div></div>
+          <div class="bar-track"><div class="bar" style="width:${(r.amount / max) * 100}%"></div></div>
+          <div class="num">${money.format(r.amount)}</div>
+        </div>`).join("")
+    : `<div class="empty">No open deals.</div>`;
+  showFreshness(s.as_of);
+}
+
+function renderStalled(s) {
+  $("tStalled").textContent = s.count;
+  $("tStalledNote").textContent = `no update in ${s.days}+ days`;
+  const total = s.deals.reduce((sum, d) => sum + (d.amount || 0), 0);
+  $("tStalledAmt").textContent = money.format(total);
+  if (!s.deals.length) {
+    $("stalled").innerHTML = `<div class="empty">Nothing stalled. Every open deal was updated in the last ${s.days} days.</div>`;
+    return;
+  }
+  $("stalled").innerHTML = `
+    <table>
+      <thead><tr><th>Deal</th><th>Stage</th><th class="num">Amount</th><th class="num">Quiet for</th></tr></thead>
+      <tbody>${s.deals.map((d) => `
+        <tr>
+          <td>${esc(d.name)}<div class="sub">#${esc(d.hubspot_id)} · owner ${esc(d.owner_id ?? "–")}</div></td>
+          <td>${esc(stageName(d.stage))}</td>
+          <td class="num">${d.amount == null ? "–" : money.format(d.amount)}</td>
+          <td class="num"><span class="pill">${esc(ago(d.last_modified).text.replace(" ago", ""))}</span></td>
+        </tr>`).join("")}
+      </tbody>
+    </table>`;
+}
+
+async function refresh() {
+  try {
+    const [summary, stalled] = await Promise.all([
+      api("/pipeline/summary"),
+      api(`/deals/stalled?days=${$("days").value}`),
+    ]);
+    renderSummary(summary);
+    renderStalled(stalled);
+  } catch (e) {
+    $("fresh").textContent = `Could not load data: ${e.message}`;
+    $("fresh").className = "fresh error";
+  }
+}
+
+async function sync() {
+  const btn = $("syncBtn");
+  btn.disabled = true;
+  btn.textContent = "Syncing…";
+  try {
+    let r;
+    try {
+      r = await api("/sync", { method: "POST" });
+    } catch (e) {
+      if (e.status !== 401) throw e;
+      const key = prompt("This server needs the admin key to run a sync:");
+      if (!key) return;
+      r = await api("/sync", { method: "POST", headers: { "X-Admin-Key": key } });
+    }
+    toast(`Sync ${r.status}: ${r.fetched} fetched, ${r.inserted} new, ${r.updated} updated`);
+    await refresh();
+  } catch (e) {
+    toast(`Sync failed: ${e.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Sync now";
+  }
+}
+
+async function ask(e) {
+  e.preventDefault();
+  const q = $("question").value.trim();
+  if (q.length < 3) return;
+  const btn = $("askBtn");
+  const box = $("answerBox");
+  btn.disabled = true;
+  btn.textContent = "Thinking…";
+  box.innerHTML = `<div class="answer sub">Looking it up…</div>`;
+  try {
+    const r = await api("/ask", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question: q }),
+    });
+    box.innerHTML = `
+      <div class="answer">${esc(r.answer)}</div>
+      <div class="meta">
+        <span>Deals used: ${r.sources.length ? r.sources.map((s) => `#${esc(s)}`).join(", ") : "none"}</span>
+        <span>Data as of: ${esc(r.as_of ?? "unknown")}</span>
+        <span>Model: ${esc(r.model)}</span>
+        <span>Trace: <code>${esc(r.trace_id)}</code></span>
+      </div>`;
+  } catch (err) {
+    const msg = err.status === 503
+      ? "The assistant isn't set up on this server yet (no ANTHROPIC_API_KEY). The dashboard above still works."
+      : `Something went wrong: ${err.message}`;
+    box.innerHTML = `<div class="answer error">${esc(msg)}</div>${err.traceId ? `<div class="meta">Trace: <code>${esc(err.traceId)}</code></div>` : ""}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Ask";
+  }
+}
+
+$("owner").addEventListener("change", refresh);
+$("days").addEventListener("change", refresh);
+$("syncBtn").addEventListener("click", sync);
+$("askForm").addEventListener("submit", ask);
+$("question").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("askForm").requestSubmit(); }
+});
+document.querySelectorAll(".examples button").forEach((b) =>
+  b.addEventListener("click", () => { $("question").value = b.textContent; $("askForm").requestSubmit(); }));
+
+refresh();
+</script>
+</body>
+</html>

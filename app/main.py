@@ -2,9 +2,11 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -81,6 +83,15 @@ def require_admin(x_admin_key: str | None = Header(default=None)) -> None:
 
 
 # --- routes -----------------------------------------------------------------
+
+INDEX_HTML = Path(__file__).parent / "static" / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    """The dashboard: one static page that calls the JSON endpoints below."""
+    return FileResponse(INDEX_HTML)
+
 
 @app.get("/health")
 def health(session: Session = Depends(get_session)) -> dict:
