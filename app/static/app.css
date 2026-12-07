@@ -102,3 +102,4 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .bar-value { text-align: right; font-variant-numeric: tabular-nums; }
 table.compact { font-size: 13px; }
 table.compact th, table.compact td { padding: 6px 4px; }
+.ask { position: relative; z-index: 1; }

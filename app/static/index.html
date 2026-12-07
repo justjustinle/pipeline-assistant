@@ -55,7 +55,7 @@
     <div id="chat" class="chat"></div>
     <div class="suggest" id="suggest"></div>
     <form id="askForm" class="row ask">
-      <input id="askInput" autocomplete="off" placeholder="e.g. Which Acquired deals are at risk and why?" maxlength="2000">
+      <input id="askInput" type="text" name="question" autocomplete="off" enterkeyhint="send" placeholder="Type any question, e.g. Which Acquired deals are at risk and why?" maxlength="2000">
       <button id="askBtn">Ask</button>
     </form>
   </section>
@@ -242,14 +242,18 @@ function toolTrace(r) {
     <div class="sub mono">trace ${esc(r.trace_id)}</div></details>`;
 }
 
+let asking = false;
+
 async function ask(q) {
   q = q.trim();
-  if (!q) return;
+  if (!q || asking) return;
   $("askInput").value = "";
   $("suggest").innerHTML = "";
   addMsg("user", esc(q));
   const pending = addMsg("bot", '<span class="sub">Looking it up…</span>');
+  asking = true;
   $("askBtn").disabled = true;
+  $("askBtn").textContent = "…";
   try {
     const r = await api("/api/ask", { method: "POST", body: JSON.stringify({ question: q, history: chatHistory.slice(-8) }) });
     if (!r || r.detail) throw new Error((r && r.detail) || "No answer");
@@ -258,8 +262,9 @@ async function ask(q) {
   } catch (e) {
     pending.innerHTML = `<span class="err">${esc(e.message)}</span>`;
   } finally {
+    asking = false;
     $("askBtn").disabled = false;
-    $("askInput").focus();
+    $("askBtn").textContent = "Ask";
   }
 }
 
@@ -267,8 +272,8 @@ async function initChat() {
   const st = await api("/api/ask/status");
   $("askModel").textContent = st.enabled ? `· ${st.model}, reads the same views as this page` : "· off";
   if (!st.enabled) {
-    $("chat").innerHTML = `<div class="empty">The assistant is off. Set <code>ANTHROPIC_API_KEY</code> on the server to turn it on.</div>`;
-    $("askInput").disabled = $("askBtn").disabled = true;
+    // Leave the box usable: the server answers with a clear message if the key is still missing.
+    $("chat").innerHTML = `<div class="empty">The assistant looks off (no <code>ANTHROPIC_API_KEY</code> on the server). You can still try a question.</div>`;
     return;
   }
   $("suggest").innerHTML = SUGGESTIONS.map((s) => `<button type="button" class="ghost chipbtn">${esc(s)}</button>`).join("");
