@@ -132,3 +132,59 @@ def test_pipeline_breakdown_ties_out(seeded):
         assert t["unconfirmed_amount"] == pytest.approx(summary[p["business"]]["unconfirmed_exposure"])
         known = [st for st in p["stages"] if st in metrics.STAGE_ORDER]
         assert known == [st for st in metrics.STAGE_ORDER if st in known]
+
+
+def test_every_deal_has_exactly_one_status_and_they_tie_out(seeded):
+    from sqlalchemy import text
+
+    from app import metrics
+
+    with seeded.dashboard_session() as s:
+        counts = metrics.deal_status_counts(s)
+        summary = {b["business"]: b for b in metrics.business_summary(s)}
+        raw = s.execute(text("SELECT business, is_closed, stage, COUNT(*) AS n FROM deals "
+                             "WHERE deleted_at IS NULL GROUP BY business, is_closed, stage")).all()
+        won = metrics.deals_by_status(s, "IFS", "won")
+    for biz, c in counts.items():
+        mine = [r for r in raw if r.business == biz]
+        assert sum(c[st]["deals"] for st in metrics.DEAL_STATUSES) == sum(r.n for r in mine)
+        assert c["won"]["deals"] == sum(r.n for r in mine if r.is_closed and r.stage == "Closed Won")
+        assert c["lost"]["deals"] == sum(r.n for r in mine if r.is_closed and r.stage != "Closed Won")
+        assert c["open"]["deals"] == sum(r.n for r in mine if not r.is_closed)
+        assert c["at_risk"]["deals"] == summary[biz]["deals_at_risk"]
+        assert c["at_risk"]["amount"] == pytest.approx(summary[biz]["revenue_at_risk"])
+        assert c["at_risk_unconfirmed"]["amount"] == pytest.approx(summary[biz]["unconfirmed_exposure"])
+        assert c["won"]["deals"] + c["lost"]["deals"] > 0
+    assert won and all(d["status"] == "won" and d["stage"] == "Closed Won" for d in won)
+    dates = [d["close_date"] for d in won]
+    assert dates == sorted(dates, reverse=True)
+
+
+def test_every_job_has_exactly_one_sla_status(seeded):
+    from sqlalchemy import select
+
+    from app import metrics
+    from app.models import Job
+    from app.timeutil import utcnow
+
+    now = utcnow()
+    with seeded.dashboard_session() as s:
+        counts = metrics.job_status_counts(s)
+        summary = {b["business"]: b for b in metrics.business_summary(s)}
+        jobs = s.scalars(select(Job).where(Job.deleted_at.is_(None))).all()
+        listed = {st: metrics.jobs_by_status(s, None, st, 5000) for st in metrics.JOB_STATUSES}
+
+    def bucket(j):
+        if j.completed_at is None:
+            return "open_on_time" if j.sla_deadline >= now else "open_over_sla"
+        return "done_on_time" if j.completed_at <= j.sla_deadline else "done_over_sla"
+
+    for biz, c in counts.items():
+        mine = [j for j in jobs if j.business == biz]
+        for st in metrics.JOB_STATUSES:
+            assert c[st] == sum(1 for j in mine if bucket(j) == st), (biz, st)
+        assert c["late"] == summary[biz]["late_jobs"]
+        assert c["open"] == summary[biz]["open_jobs"]
+    assert all(j["hours_over_sla"] > 0 for j in listed["open_over_sla"] + listed["done_over_sla"])
+    assert all(j["hours_over_sla"] <= 0 for j in listed["open_on_time"] + listed["done_on_time"])
+    assert all(j["sla_status"] == "open_over_sla" for j in listed["open_over_sla"] if j["is_late"])

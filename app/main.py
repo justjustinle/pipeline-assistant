@@ -127,6 +127,25 @@ def api_pipeline(session: Session = Depends(get_session)) -> list[dict]:
     return metrics.pipeline(session)
 
 
+DealStatus = Literal["at_risk", "at_risk_unconfirmed", "on_track", "won", "lost", "open"]
+JobStatus = Literal["open_over_sla", "open_on_time", "done_on_time", "done_over_sla", "open", "done", "late"]
+Business = Literal["IFS", "Acquired"]
+
+
+@app.get("/api/deals")
+def api_deals(business: Business | None = None, status: DealStatus | None = None,
+              limit: int = Query(default=500, ge=1, le=2000), session: Session = Depends(get_session)) -> dict:
+    return {"counts": metrics.deal_status_counts(session),
+            "deals": metrics.deals_by_status(session, business, status, limit)}
+
+
+@app.get("/api/jobs")
+def api_jobs(business: Business | None = None, status: JobStatus | None = None,
+             limit: int = Query(default=500, ge=1, le=2000), session: Session = Depends(get_session)) -> dict:
+    return {"counts": metrics.job_status_counts(session), "late_after_hours": settings.late_after_hours,
+            "jobs": metrics.jobs_by_status(session, business, status, limit)}
+
+
 @app.get("/api/at-risk/{deal_id}/jobs")
 def api_at_risk_jobs(deal_id: str, session: Session = Depends(get_session)) -> list[dict]:
     return metrics.late_jobs_for_deal(session, deal_id)

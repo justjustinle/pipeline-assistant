@@ -62,3 +62,17 @@ def test_pipeline_endpoint(client):
     rows = client.get("/api/pipeline").json()
     assert [r["business"] for r in rows] == ["IFS", "Acquired"]
     assert all(r["total"]["deals"] > 0 and r["by_stage"] and r["by_type"] for r in rows)
+
+
+def test_deals_and_jobs_endpoints(client):
+    client.post("/api/cycle")
+    r = client.get("/api/deals?business=Acquired&status=won").json()
+    assert set(r["counts"]) == {"IFS", "Acquired"}
+    assert r["deals"] and {d["business"] for d in r["deals"]} == {"Acquired"}
+    assert {d["status"] for d in r["deals"]} == {"won"}
+    opens = client.get("/api/deals?business=IFS&status=open").json()["deals"]
+    assert {d["status"] for d in opens} <= {"at_risk", "at_risk_unconfirmed", "on_track"}
+    j = client.get("/api/jobs?business=IFS&status=late").json()
+    assert all(x["is_late"] and x["business"] == "IFS" for x in j["jobs"])
+    assert client.get("/api/deals?status=bogus").status_code == 422
+    assert client.get("/api/jobs?business=Nope").status_code == 422

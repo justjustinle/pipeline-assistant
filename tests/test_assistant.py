@@ -158,6 +158,19 @@ def test_pipeline_tool_filters_by_company(seeded):
         assert out["pipeline"] == [p for p in metrics.pipeline(s) if p["business"] == "Acquired"]
 
 
+def test_deal_and_job_status_tools(seeded):
+    with seeded.dashboard_session() as s:
+        lost = json.loads(assistant.execute_tool(s, "list_deals", {"business": "IFS", "status": "lost", "limit": 3})[0])
+        jobs = json.loads(assistant.execute_tool(s, "list_jobs", {"business": "all", "status": "done_on_time",
+                                                                   "limit": 2})[0])
+        counts = metrics.deal_status_counts(s)
+    assert list(lost["counts_by_business"]) == ["IFS"]
+    assert lost["matching"] == counts["IFS"]["lost"]["deals"] and len(lost["deals"]) <= 3
+    assert all(d["status"] == "lost" for d in lost["deals"])
+    assert set(jobs["counts_by_business"]) == {"IFS", "Acquired"}
+    assert all(j["sla_status"] == "done_on_time" for j in jobs["jobs"])
+
+
 def test_metric_history(seeded):
     with seeded.dashboard_session() as s:
         out = json.loads(assistant.execute_tool(s, "get_metric_history", {"metric": "late_jobs", "days": 7})[0])

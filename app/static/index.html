@@ -34,18 +34,20 @@
   </section>
 
   <section>
-    <div class="section-head"><h2>Deals at risk by company</h2>
-      <span class="row">
-        <label class="sub" for="basis">Show</label>
-        <select id="basis">
-          <option value="confirmed">Confirmed links (counted)</option>
-          <option value="unconfirmed">Pending matches only (not counted)</option>
-          <option value="">Both</option>
-        </select>
-      </span></div>
+    <div class="section-head"><h2>Deals by company</h2>
+      <span class="sub">Click a tab to switch. Click an at-risk deal to see the late jobs behind it.</span></div>
     <div class="stack">
-      <div class="card biz IFS"><h2><span><span class="tag IFS">IFS</span> deals at risk <span class="sub" id="riskCount-IFS"></span></span></h2><div id="deals-IFS"></div></div>
-      <div class="card biz Acquired"><h2><span><span class="tag Acquired">Acquired company</span> deals at risk <span class="sub" id="riskCount-Acquired"></span></span></h2><div id="deals-Acquired"></div></div>
+      <div class="card biz IFS" id="dealsCard-IFS"></div>
+      <div class="card biz Acquired" id="dealsCard-Acquired"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><h2>Service jobs vs SLA by company</h2>
+      <span class="sub" id="jobsNote"></span></div>
+    <div class="stack">
+      <div class="card biz IFS" id="jobsCard-IFS"></div>
+      <div class="card biz Acquired" id="jobsCard-Acquired"></div>
     </div>
   </section>
 
@@ -109,36 +111,136 @@ async function loadSummary() {
 
 const BIZ_LABEL = { IFS: "IFS", Acquired: "Acquired company" };
 
-function dealsTable(deals) {
-  if (!deals.length) return `<div class="empty">Nothing at risk right now.</div>`;
+const PAGE = 25;
+const DEAL_TABS = [
+  { key: "at_risk", label: "At risk", cls: "failed" },
+  { key: "at_risk_unconfirmed", label: "Pending match", cls: "pending", hideEmpty: true },
+  { key: "on_track", label: "On track", cls: "ok" },
+  { key: "open", label: "All open", cls: "plain" },
+  { key: "won", label: "Won", cls: "ok" },
+  { key: "lost", label: "Lost", cls: "failed" },
+];
+const JOB_TABS = [
+  { key: "open_over_sla", label: "Open · over SLA", cls: "failed" },
+  { key: "open_on_time", label: "Open · on time", cls: "ok" },
+  { key: "done_on_time", label: "Done · on time", cls: "ok" },
+  { key: "done_over_sla", label: "Done · over SLA", cls: "pending" },
+];
+const state = {
+  deals: { IFS: { tab: "at_risk", n: PAGE }, Acquired: { tab: "at_risk", n: PAGE } },
+  jobs: { IFS: { tab: "open_over_sla", n: PAGE }, Acquired: { tab: "open_over_sla", n: PAGE } },
+};
+const DEAL_STATUS_TEXT = { at_risk: "at risk", at_risk_unconfirmed: "pending match", on_track: "on track", won: "won", lost: "lost" };
+const DEAL_STATUS_CLS = { at_risk: "failed", at_risk_unconfirmed: "pending", on_track: "ok", won: "ok", lost: "failed" };
+
+function tabsHtml(kind, biz, tabs, counts, fmt) {
+  const cur = state[kind][biz].tab;
+  return `<div class="tabs" role="tablist">${tabs.filter((t) => !t.hideEmpty || fmt(counts, t.key).n || cur === t.key).map((t) => {
+    const c = fmt(counts, t.key);
+    return `<button type="button" role="tab" aria-selected="${cur === t.key}" class="tab ${cur === t.key ? "active" : ""}"
+      data-kind="${kind}" data-biz="${biz}" data-tab="${t.key}">${t.label} <span class="count">${c.n}</span>${c.sub ? `<span class="tab-sub">${c.sub}</span>` : ""}</button>`;
+  }).join("")}</div>`;
+}
+
+function moreHtml(kind, biz, shown, total) {
+  return total > shown ? `<div class="more"><button type="button" class="ghost" data-more="${kind}" data-biz="${biz}">Show all ${total}</button></div>` : "";
+}
+
+function dealRows(deals, tab) {
+  if (!deals.length) return `<div class="empty">No deals here.</div>`;
+  const closed = tab === "won" || tab === "lost";
   return `
     <table>
-      <thead><tr><th>Account</th><th>Deal</th><th>Stage</th><th class="num">Amount</th><th class="num">Late jobs</th><th class="num">Worst</th><th>Link</th></tr></thead>
-      <tbody>${deals.map((d) => `
-        <tr class="clickable" data-deal="${esc(d.deal_id)}">
-          <td>${esc(d.account)}<div class="sub mono">${esc(d.deal_id)}</div></td>
-          <td>${esc(d.type)}<div class="sub">closes ${esc(d.close_date ?? "–")}</div></td>
+      <thead><tr><th>Account</th><th>Deal</th><th>Stage</th><th class="num">Amount</th><th>${closed ? "Closed" : "Status"}</th></tr></thead>
+      <tbody>${deals.map((d) => {
+        const risky = d.status === "at_risk" || d.status === "at_risk_unconfirmed";
+        const detail = closed ? esc(d.close_date ?? "–")
+          : `<span class="tag ${DEAL_STATUS_CLS[d.status]}">${DEAL_STATUS_TEXT[d.status]}</span>`
+            + (risky ? `<div class="sub">${d.late_jobs} late job${d.late_jobs === 1 ? "" : "s"}, worst ${overdueText(d.worst_overdue_hours)} past SLA</div>` : "");
+        return `<tr class="${risky ? "clickable" : ""}" ${risky ? `data-deal="${esc(d.deal_id)}"` : ""}>
+          <td>${esc(d.account ?? "–")}<div class="sub mono">${esc(d.deal_id)}</div></td>
+          <td>${esc(d.type)}${closed ? "" : `<div class="sub">closes ${esc(d.close_date ?? "–")}</div>`}</td>
           <td>${esc(d.stage)}</td>
           <td class="num">${money.format(d.amount)}</td>
-          <td class="num">${d.late_jobs}</td>
-          <td class="num">${overdueText(d.worst_overdue_hours)} past SLA</td>
-          <td><span class="tag ${d.risk_basis}">${d.risk_basis === "confirmed" ? "confirmed" : "pending match"}</span></td>
-        </tr>`).join("")}
-      </tbody>
+          <td>${detail}</td>
+        </tr>`;
+      }).join("")}</tbody>
     </table>`;
 }
 
-async function loadDeals() {
-  const basis = $("basis").value;
-  const deals = await api("/api/at-risk" + (basis ? `?basis=${basis}` : ""));
-  for (const biz of ["IFS", "Acquired"]) {
-    const mine = deals.filter((d) => d.business === biz);
-    const total = mine.reduce((n, d) => n + d.amount, 0);
-    $(`riskCount-${biz}`).textContent = `· ${mine.length} deal${mine.length === 1 ? "" : "s"}, ${money.format(total)}`;
-    $(`deals-${biz}`).innerHTML = dealsTable(mine);
-  }
-  document.querySelectorAll("tr[data-deal]").forEach((tr) => tr.addEventListener("click", () => toggleJobs(tr)));
+async function loadDealsFor(biz) {
+  const st = state.deals[biz];
+  const r = await api(`/api/deals?business=${biz}&status=${st.tab}`);
+  const c = r.counts[biz];
+  const fmt = (cc, k) => ({ n: cc[k].deals, sub: moneyShort(cc[k].amount) });
+  const win = c.win_rate_pct == null ? "no closed deals yet"
+    : `win rate ${c.win_rate_pct}% of deals, ${c.win_rate_amount_pct}% of value (${c.won.deals} won, ${c.lost.deals} lost)`;
+  $(`dealsCard-${biz}`).innerHTML = `
+    <h2><span><span class="tag ${biz}">${BIZ_LABEL[biz]}</span> deals</span><span class="sub">${win}</span></h2>
+    ${tabsHtml("deals", biz, DEAL_TABS, c, fmt)}
+    ${dealRows(r.deals.slice(0, st.n), st.tab)}
+    ${moreHtml("deals", biz, Math.min(st.n, r.deals.length), r.deals.length)}`;
+  $(`dealsCard-${biz}`).querySelectorAll("tr[data-deal]").forEach((tr) => tr.addEventListener("click", () => toggleJobs(tr)));
 }
+
+function hoursText(h) {
+  if (h == null) return "–";
+  return h >= 0 ? `${overdueText(h)} over` : `${overdueText(-h)} to spare`;
+}
+
+function jobRows(jobs, tab, lateHours) {
+  if (!jobs.length) return `<div class="empty">No jobs here.</div>`;
+  const done = tab.startsWith("done");
+  return `
+    <table>
+      <thead><tr><th>Customer</th><th>Job</th><th>SLA deadline</th>${done ? "<th>Completed</th>" : ""}<th>Against SLA</th></tr></thead>
+      <tbody>${jobs.map((j) => `<tr>
+        <td>${esc(j.account ?? "(unknown customer)")}<div class="sub">${esc(SOURCE_LABEL[j.source] ?? j.source)}</div></td>
+        <td>${esc(j.title)}<div class="sub mono">${esc(j.job)}</div></td>
+        <td>${esc(fmtTime(j.sla_deadline))}</td>
+        ${done ? `<td>${esc(fmtTime(j.completed_at))}</td>` : ""}
+        <td>${done ? (j.hours_over_sla > 0 ? `${overdueText(j.hours_over_sla)} late` : `${overdueText(-j.hours_over_sla)} early`) : hoursText(j.hours_over_sla)}
+          ${j.is_late ? `<div><span class="tag failed" title="More than ${lateHours}h over SLA">puts revenue at risk</span></div>` : ""}</td>
+      </tr>`).join("")}</tbody>
+    </table>`;
+}
+
+function fmtTime(iso) {
+  const d = utc(iso);
+  return d ? d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
+}
+
+async function loadJobsFor(biz) {
+  const st = state.jobs[biz];
+  const r = await api(`/api/jobs?business=${biz}&status=${st.tab}`);
+  const c = r.counts[biz];
+  const fmt = (cc, k) => ({ n: cc[k], sub: k === "open_over_sla" && cc.late ? `${cc.late} over ${r.late_after_hours}h` : "" });
+  const perf = c.done_on_time_pct == null ? "no completed jobs yet" : `${c.done_on_time_pct}% of completed jobs met SLA`;
+  $("jobsNote").textContent = `Jobs more than ${r.late_after_hours}h over SLA are the ones that put revenue at risk.`;
+  $(`jobsCard-${biz}`).innerHTML = `
+    <h2><span><span class="tag ${biz}">${BIZ_LABEL[biz]}</span> jobs</span><span class="sub">${perf} · ${c.open} open</span></h2>
+    ${tabsHtml("jobs", biz, JOB_TABS, c, fmt)}
+    ${jobRows(r.jobs.slice(0, st.n), st.tab, r.late_after_hours)}
+    ${moreHtml("jobs", biz, Math.min(st.n, r.jobs.length), r.jobs.length)}`;
+}
+
+const loadDeals = () => Promise.all(["IFS", "Acquired"].map(loadDealsFor));
+const loadJobs = () => Promise.all(["IFS", "Acquired"].map(loadJobsFor));
+
+document.addEventListener("click", (e) => {
+  const tab = e.target.closest(".tab[data-kind]");
+  if (tab) {
+    const { kind, biz } = tab.dataset;
+    state[kind][biz] = { tab: tab.dataset.tab, n: PAGE };
+    (kind === "deals" ? loadDealsFor : loadJobsFor)(biz).catch((err) => toast(err.message));
+    return;
+  }
+  const more = e.target.closest("button[data-more]");
+  if (more) {
+    state[more.dataset.more][more.dataset.biz].n = 100000;
+    (more.dataset.more === "deals" ? loadDealsFor : loadJobsFor)(more.dataset.biz).catch((err) => toast(err.message));
+  }
+});
 
 function pipelineCard(p) {
   const t = p.total;
@@ -175,7 +277,7 @@ async function toggleJobs(tr) {
   const jobs = await api(`/api/at-risk/${encodeURIComponent(tr.dataset.deal)}/jobs`);
   const row = document.createElement("tr");
   row.className = "detail";
-  row.innerHTML = `<td colspan="7"><b>Why:</b> ${jobs.map((j) => `${esc(j.title)} <span class="mono">${esc(j.job)}</span>
+  row.innerHTML = `<td colspan="5"><b>Why:</b> ${jobs.map((j) => `${esc(j.title)} <span class="mono">${esc(j.job)}</span>
     for ${esc(j.ops_account)}, ${overdueText(j.overdue_hours)} past SLA, linked by ${esc(j.link)}`).join("<br>")}</td>`;
   tr.after(row);
 }
@@ -204,6 +306,8 @@ async function loadTrend() {
 const SUGGESTIONS = [
   "How much revenue is at risk in each business?",
   "Break down the Acquired company's pipeline by stage.",
+  "What's the win rate for each company, and what did we lose?",
+  "How many IFS jobs met their SLA?",
   "What is the biggest deal at risk, and why?",
   "How much more would be at risk if pending matches were confirmed?",
   "Is the data fresh right now?",
@@ -285,11 +389,10 @@ $("askClear").addEventListener("click", () => { chatHistory.length = 0; $("chat"
 initChat().catch(() => {});
 
 async function refresh() {
-  try { await Promise.all([loadSummary(), loadPipeline(), loadDeals(), loadTrend()]); }
+  try { await Promise.all([loadSummary(), loadPipeline(), loadDeals(), loadJobs(), loadTrend()]); }
   catch (e) { toast("Could not load: " + e.message); }
 }
 
-$("basis").addEventListener("change", loadDeals);
 $("live").checked = Live.on();
 $("live").addEventListener("change", (e) => { Live.set(e.target.checked); e.target.checked ? Live.start(refresh) : Live.stop(); });
 $("nav").innerHTML = navHtml("dash", 0);
