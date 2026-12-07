@@ -9,6 +9,8 @@ Tools:
 - get_business_summary   the two cards on the screen (v_business_summary)
 - get_pipeline_breakdown open pipeline per business by stage and type (v_pipeline)
 - list_deals_at_risk     the at-risk table (v_deals_at_risk), filterable
+- list_deals             deals by status: at risk, on track, open, won, lost (v_deal_status)
+- list_jobs              jobs against SLA: open/done, on time/over (v_job_status)
 - explain_deal           why one deal is at risk: its late jobs and the link used
 - search_accounts        find an account by name across all three sources
 - get_data_freshness     how old each source is against the 5-minute target
@@ -58,6 +60,13 @@ SQL_TABLES = {
                        "worst_overdue_hours",
     "v_pipeline": "open pipeline per business by type and stage: business, type, stage, deals, amount, "
                   "at_risk_deals, at_risk_amount (confirmed), unconfirmed_amount",
+    "v_deal_status": "every live deal with one status: deal_id, deal_source_id, business, deal_name, type, stage, "
+                     "amount, close_date, is_closed, account_name, status ('won'|'lost'|'at_risk'|"
+                     "'at_risk_unconfirmed'|'on_track'), late_jobs, worst_overdue_hours",
+    "v_job_status": "every live job against its SLA: job_id, source, source_id, business, title, status, "
+                    "sla_deadline, completed_at, account_name, is_late (1 = over the risk threshold), sla_status "
+                    "('open_on_time'|'open_over_sla'|'done_on_time'|'done_over_sla'), hours_over_sla "
+                    "(negative = time to spare / finished early)",
     "v_late_job_links": "late jobs walked to sales accounts: job_id, job_business, job_title, overdue_hours, "
                         "ops_account_id, ops_account_name, sales_account_id, link_status, link_method, link_score",
     "v_jobs": "live jobs: id, source, source_id, business, account_source_id, title, status, sla_deadline, "
@@ -173,6 +182,31 @@ TOOLS: list[dict] = [
         "input_schema": _obj({"business": {"type": "string", "enum": ["IFS", "Acquired", "all"]}}),
     },
     {
+        "name": "list_deals",
+        "description": "Deals for one or both businesses by status, with counts, totals and win rates for every "
+                       "status. status: at_risk (counted in revenue at risk), at_risk_unconfirmed (only via a "
+                       "pending match), on_track (open, not at risk), open (all open), won, lost. Closed deals "
+                       "come newest first, others largest first.",
+        "input_schema": _obj({
+            "business": {"type": "string", "enum": ["IFS", "Acquired", "all"]},
+            "status": {"type": "string",
+                       "enum": ["at_risk", "at_risk_unconfirmed", "on_track", "open", "won", "lost"]},
+            "limit": {"type": "integer", "description": "1-50"},
+        }),
+    },
+    {
+        "name": "list_jobs",
+        "description": "Service jobs against their SLA for one or both businesses, with counts per status and the "
+                       "share of completed jobs that met SLA. status: open_over_sla, open_on_time, done_on_time, "
+                       "done_over_sla, open, done, or late (open and over the revenue-risk threshold).",
+        "input_schema": _obj({
+            "business": {"type": "string", "enum": ["IFS", "Acquired", "all"]},
+            "status": {"type": "string", "enum": ["open_over_sla", "open_on_time", "done_on_time",
+                                                  "done_over_sla", "open", "done", "late"]},
+            "limit": {"type": "integer", "description": "1-50"},
+        }),
+    },
+    {
         "name": "explain_deal",
         "description": "Why one deal is at risk: the deal, and each late job behind it with how overdue it is, "
                        "which customer record it belongs to, and the account link (method, score, status) that "
@@ -241,6 +275,26 @@ def tool_pipeline(s: Session, args: dict) -> Any:
     if args.get("business") in ("IFS", "Acquired"):
         out = [b for b in out if b["business"] == args["business"]]
     return {"pipeline": out, "note": "open deals only; at_risk_amount counts confirmed links only"}
+
+
+def _biz(args: dict) -> str | None:
+    return args["business"] if args.get("business") in ("IFS", "Acquired") else None
+
+
+def tool_list_deals(s: Session, args: dict) -> Any:
+    counts = metrics.deal_status_counts(s)
+    limit = _clamp(args.get("limit"), 1, 50, 10)
+    deals = metrics.deals_by_status(s, _biz(args), args.get("status"), 2000)
+    return {"counts_by_business": {k: v for k, v in counts.items() if not _biz(args) or k == _biz(args)},
+            "matching": len(deals), "matching_amount": sum(d["amount"] for d in deals), "deals": deals[:limit]}
+
+
+def tool_list_jobs(s: Session, args: dict) -> Any:
+    counts = metrics.job_status_counts(s)
+    limit = _clamp(args.get("limit"), 1, 50, 10)
+    jobs = metrics.jobs_by_status(s, _biz(args), args.get("status"), 2000)
+    return {"counts_by_business": {k: v for k, v in counts.items() if not _biz(args) or k == _biz(args)},
+            "late_after_hours": settings.late_after_hours, "matching": len(jobs), "jobs": jobs[:limit]}
 
 
 def tool_explain_deal(s: Session, args: dict) -> Any:
@@ -330,6 +384,8 @@ HANDLERS: dict[str, Callable[[Session, dict], Any]] = {
     "get_business_summary": tool_business_summary,
     "list_deals_at_risk": tool_deals_at_risk,
     "get_pipeline_breakdown": tool_pipeline,
+    "list_deals": tool_list_deals,
+    "list_jobs": tool_list_jobs,
     "explain_deal": tool_explain_deal,
     "search_accounts": tool_search_accounts,
     "get_data_freshness": tool_freshness,

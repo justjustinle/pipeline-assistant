@@ -98,6 +98,106 @@ def pipeline(session: Session) -> list[dict]:
     return out
 
 
+DEAL_STATUSES = ("at_risk", "at_risk_unconfirmed", "on_track", "won", "lost")
+OPEN_DEAL_STATUSES = ("at_risk", "at_risk_unconfirmed", "on_track")
+JOB_STATUSES = ("open_over_sla", "open_on_time", "done_on_time", "done_over_sla")
+
+
+def deal_status_counts(session: Session) -> dict:
+    """{business: {status: {deals, amount}}, ...} plus open totals and win rate."""
+    rows = session.execute(text(
+        "SELECT business, status, COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amt "
+        "FROM v_deal_status GROUP BY business, status")).mappings().all()
+    out = {}
+    for biz in ("IFS", "Acquired"):
+        c = {st: {"deals": 0, "amount": 0.0} for st in DEAL_STATUSES}
+        for r in rows:
+            if r["business"] == biz and r["status"] in c:
+                c[r["status"]] = {"deals": int(r["n"]), "amount": _f(r["amt"])}
+        c["open"] = {"deals": sum(c[st]["deals"] for st in OPEN_DEAL_STATUSES),
+                     "amount": sum(c[st]["amount"] for st in OPEN_DEAL_STATUSES)}
+        closed_n = c["won"]["deals"] + c["lost"]["deals"]
+        closed_amt = c["won"]["amount"] + c["lost"]["amount"]
+        c["win_rate_pct"] = round(100.0 * c["won"]["deals"] / closed_n, 1) if closed_n else None
+        c["win_rate_amount_pct"] = round(100.0 * c["won"]["amount"] / closed_amt, 1) if closed_amt else None
+        out[biz] = c
+    return out
+
+
+def deals_by_status(session: Session, business: str | None = None, status: str | None = None,
+                    limit: int = 500) -> list[dict]:
+    """status: one of DEAL_STATUSES, or 'open' for every open deal. Closed deals newest first."""
+    sql, params = "SELECT * FROM v_deal_status WHERE 1 = 1", {"lim": limit}
+    if business:
+        sql += " AND business = :biz"
+        params["biz"] = business
+    if status == "open":
+        sql += " AND status IN ('at_risk', 'at_risk_unconfirmed', 'on_track')"
+    elif status:
+        sql += " AND status = :st"
+        params["st"] = status
+    sql += (" ORDER BY close_date DESC, amount DESC" if status in ("won", "lost") else " ORDER BY amount DESC")
+    sql += " LIMIT :lim"
+    return [{
+        "deal_id": r["deal_source_id"], "business": r["business"], "deal_name": r["deal_name"],
+        "type": r["type"], "stage": r["stage"], "amount": _f(r["amount"]),
+        "close_date": str(r["close_date"])[:10] if r["close_date"] else None, "account": r["account_name"],
+        "status": r["status"], "late_jobs": int(r["late_jobs"] or 0),
+        "worst_overdue_hours": round(_f(r["worst_overdue_hours"]), 1) if r["worst_overdue_hours"] is not None else None,
+    } for r in session.execute(text(sql), params).mappings().all()]
+
+
+def job_status_counts(session: Session) -> dict:
+    """{business: {sla_status: n, ..., late: n (over the risk threshold), on_time_pct}}."""
+    rows = session.execute(text(
+        "SELECT business, sla_status, COUNT(*) AS n, SUM(is_late) AS late "
+        "FROM v_job_status GROUP BY business, sla_status")).mappings().all()
+    out = {}
+    for biz in ("IFS", "Acquired"):
+        c = {st: 0 for st in JOB_STATUSES}
+        late = 0
+        for r in rows:
+            if r["business"] == biz and r["sla_status"] in c:
+                c[r["sla_status"]] = int(r["n"])
+                late += int(r["late"] or 0)
+        done = c["done_on_time"] + c["done_over_sla"]
+        c["late"] = late
+        c["open"] = c["open_on_time"] + c["open_over_sla"]
+        c["done"] = done
+        c["done_on_time_pct"] = round(100.0 * c["done_on_time"] / done, 1) if done else None
+        out[biz] = c
+    return out
+
+
+def jobs_by_status(session: Session, business: str | None = None, status: str | None = None,
+                   limit: int = 500) -> list[dict]:
+    """status: one of JOB_STATUSES, 'open', 'done', or 'late' (open and over the risk threshold)."""
+    sql, params = "SELECT * FROM v_job_status WHERE 1 = 1", {"lim": limit}
+    if business:
+        sql += " AND business = :biz"
+        params["biz"] = business
+    if status == "open":
+        sql += " AND completed_at IS NULL"
+    elif status == "done":
+        sql += " AND completed_at IS NOT NULL"
+    elif status == "late":
+        sql += " AND is_late = 1"
+    elif status:
+        sql += " AND sla_status = :st"
+        params["st"] = status
+    sql += (" ORDER BY completed_at DESC" if status in ("done", "done_on_time", "done_over_sla")
+            else " ORDER BY hours_over_sla DESC")
+    sql += " LIMIT :lim"
+    return [{
+        "job": f"{r['source']}:{r['source_id']}", "source": r["source"], "business": r["business"],
+        "title": r["title"], "account": r["account_name"], "status": r["status"],
+        "sla_status": r["sla_status"], "is_late": bool(r["is_late"]),
+        "sla_deadline": r["sla_deadline"].isoformat() if hasattr(r["sla_deadline"], "isoformat") else r["sla_deadline"],
+        "completed_at": r["completed_at"].isoformat() if hasattr(r["completed_at"], "isoformat") else r["completed_at"],
+        "hours_over_sla": round(_f(r["hours_over_sla"]), 1) if r["hours_over_sla"] is not None else None,
+    } for r in session.execute(text(sql), params).mappings().all()]
+
+
 def late_jobs_for_deal(session: Session, deal_source_id: str) -> list[dict]:
     rows = session.execute(text("""
         SELECT x.job_id, x.job_title, x.job_business, x.overdue_hours, x.ops_account_name,

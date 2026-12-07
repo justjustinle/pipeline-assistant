@@ -19,6 +19,8 @@ VIEW_ORDER = [
     "v_late_job_links",
     "v_deals_at_risk",
     "v_pipeline",
+    "v_deal_status",
+    "v_job_status",
     "v_business_summary",
 ]
 
@@ -29,10 +31,14 @@ def _dialect_sql(dialect: str, late_hours: int) -> dict[str, str]:
         return {
             "late_cutoff": f"{now} - interval '{int(late_hours)} hours'",
             "hours_since_sla": f"EXTRACT(EPOCH FROM ({now} - j.sla_deadline)) / 3600.0",
+            "now": now,
+            "done_hours_over": "EXTRACT(EPOCH FROM (j.completed_at - j.sla_deadline)) / 3600.0",
         }
     return {  # sqlite
         "late_cutoff": f"datetime('now', '-{int(late_hours)} hours')",
         "hours_since_sla": "(julianday('now') - julianday(j.sla_deadline)) * 24.0",
+        "now": "datetime('now')",
+        "done_hours_over": "(julianday(j.completed_at) - julianday(j.sla_deadline)) * 24.0",
     }
 
 
@@ -96,6 +102,40 @@ def view_definitions(dialect: str, late_hours: int | None = None) -> dict[str, s
             LEFT JOIN v_deals_at_risk r ON r.deal_id = d.id
             WHERE d.deleted_at IS NULL AND d.is_closed = false
             GROUP BY d.business, d.type, d.stage
+        """,
+        # Every live deal with one status: won / lost / at_risk (counted) /
+        # at_risk_unconfirmed (only via a pending match) / on_track (open, not at risk).
+        # Won = stage 'Closed Won', Salesforce's standard won stage.
+        "v_deal_status": """
+            SELECT d.id AS deal_id, d.source_id AS deal_source_id, d.business,
+                   d.name AS deal_name, d.type, d.stage, d.amount, d.close_date, d.is_closed,
+                   sa.name AS account_name,
+                   CASE WHEN d.is_closed = true AND d.stage = 'Closed Won' THEN 'won'
+                        WHEN d.is_closed = true THEN 'lost'
+                        WHEN r.risk_basis = 'confirmed' THEN 'at_risk'
+                        WHEN r.risk_basis = 'unconfirmed' THEN 'at_risk_unconfirmed'
+                        ELSE 'on_track' END AS status,
+                   COALESCE(r.late_jobs, 0) AS late_jobs, r.worst_overdue_hours
+            FROM deals d
+            LEFT JOIN accounts sa ON sa.source = 'salesforce' AND sa.source_id = d.account_source_id
+                                 AND sa.deleted_at IS NULL
+            LEFT JOIN v_deals_at_risk r ON r.deal_id = d.id
+            WHERE d.deleted_at IS NULL
+        """,
+        # Every live job against its SLA. open_over_sla includes the jobs that are more
+        # than the late threshold over (is_late = 1), which are the ones that put revenue at risk.
+        "v_job_status": f"""
+            SELECT j.id AS job_id, j.source, j.source_id, j.business, j.title, j.status,
+                   j.sla_deadline, j.completed_at, a.name AS account_name, j.is_late,
+                   CASE WHEN j.completed_at IS NULL AND j.sla_deadline >= {d['now']} THEN 'open_on_time'
+                        WHEN j.completed_at IS NULL THEN 'open_over_sla'
+                        WHEN j.completed_at <= j.sla_deadline THEN 'done_on_time'
+                        ELSE 'done_over_sla' END AS sla_status,
+                   CASE WHEN j.completed_at IS NULL THEN j.overdue_hours
+                        ELSE {d['done_hours_over']} END AS hours_over_sla
+            FROM v_jobs j
+            LEFT JOIN accounts a ON a.source = j.source AND a.source_id = j.account_source_id
+                                AND a.deleted_at IS NULL
         """,
         # One row per business: the numbers the exec screen shows side by side.
         "v_business_summary": """

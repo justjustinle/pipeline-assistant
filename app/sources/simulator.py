@@ -229,7 +229,7 @@ def _new_opportunity(rng: random.Random, n: int, account_id: str, now: datetime,
     return SfOpportunity(
         id=sf_id("006", n), account_id=account_id, name=f"{kind} {now.year + rng.choice([0, 1])}",
         type=kind, stage_name=stage, amount=_money(rng),
-        close_date=date.today() + timedelta(days=rng.randint(-60 if closed else 5, 180)),
+        close_date=date.today() + (timedelta(days=-rng.randint(1, 120)) if closed else timedelta(days=rng.randint(5, 180))),
         is_closed=closed,
         system_modstamp=now - timedelta(days=rng.uniform(0.1, 30)) if backdate else now,
     )
@@ -259,6 +259,7 @@ def tick(sim: Session, jobs: Session, now: datetime, rng: random.Random | None =
     if open_opps and rng.random() < 0.2:
         opp = rng.choice(open_opps)
         opp.is_closed, opp.stage_name, opp.system_modstamp = True, rng.choice(["Closed Won", "Closed Lost"]), now
+        opp.close_date = now.date()
         changes["closed_deals"] += 1
     if rng.random() < 0.25:
         acc = rng.choice(sim.scalars(select(SfAccount)).all())

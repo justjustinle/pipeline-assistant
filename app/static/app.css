@@ -103,3 +103,11 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 table.compact { font-size: 13px; }
 table.compact th, table.compact td { padding: 6px 4px; }
 .ask { position: relative; z-index: 1; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.tab { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px;
+       display: inline-flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.tab:hover { color: var(--ink); border-color: var(--muted); }
+.tab.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.tab .count { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tab .tab-sub { font-size: 12px; opacity: .8; font-weight: 400; }
+.more { text-align: center; margin-top: 10px; }
