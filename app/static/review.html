@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Match review · IFS exec dashboard</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="row">
+    <h1>Match review</h1>
+    <nav id="nav"></nav>
+  </div>
+  <div class="row">
+    <label class="sub" for="reviewer">Reviewing as</label>
+    <input id="reviewer" placeholder="Your name" size="14">
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>
+      <span>Is this ops customer the same company as this sales account?</span>
+      <select id="status">
+        <option value="pending">Waiting for review (score 75–94)</option>
+        <option value="auto_confirmed">Auto-confirmed (95+)</option>
+        <option value="confirmed">Confirmed by a person</option>
+        <option value="rejected">Rejected by a person</option>
+      </select>
+    </h2>
+    <p class="note">Only confirmed links count towards revenue at risk. A customer below 75 stays unmatched and shows
+      in "unmatched %". Confirming here changes the dashboard straight away; rejecting makes the matcher try the next-best account.</p>
+    <div id="links"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="/static/common.js"></script>
+<script>
+const METHOD = { stored_id: "Stored Salesforce ID", email_domain: "Same email domain", name: "Similar name" };
+
+async function load() {
+  const status = $("status").value;
+  const links = await api(`/api/links?status=${status}`);
+  const pending = status === "pending" ? links.length : (await api("/api/links?status=pending")).length;
+  $("nav").innerHTML = navHtml("review", pending);
+  if (!links.length) { $("links").innerHTML = `<div class="empty">Nothing here.</div>`; return; }
+  $("links").innerHTML = `
+    <table>
+      <thead><tr><th>Ops customer</th><th>Sales account (Salesforce)</th><th>Evidence</th>${status === "pending" ? "<th></th>" : "<th>Decided</th>"}</tr></thead>
+      <tbody>${links.map((l) => `
+        <tr>
+          <td><b>${esc(l.ops.name)}</b><div class="sub">${esc(SOURCE_LABEL[l.ops.source])} · <span class="mono">${esc(l.ops.id)}</span> · ${esc(l.ops.domain ?? "no domain")}</div>
+              <div class="sub">${l.ops.open_jobs} open job${l.ops.open_jobs === 1 ? "" : "s"}</div></td>
+          <td><b>${esc(l.sales.name)}</b> <span class="tag ${l.sales.business}">${l.sales.business}</span>
+              <div class="sub"><span class="mono">${esc(l.sales.id)}</span> · ${esc(l.sales.domain ?? "no website")}</div></td>
+          <td>${esc(METHOD[l.method] || l.method)} · <b>${l.score}</b><div class="scorebar"><div style="width:${l.score}%"></div></div></td>
+          ${status === "pending"
+            ? `<td class="row"><button class="ok" data-id="${l.id}" data-d="confirm">Same company</button>
+                 <button class="ghost" data-id="${l.id}" data-d="reject">Not the same</button></td>`
+            : `<td class="sub">${l.decided_by ? esc(l.decided_by) + "<br>" + utc(l.decided_at).toLocaleString() : "matching job"}</td>`}
+        </tr>`).join("")}
+      </tbody>
+    </table>`;
+  document.querySelectorAll("button[data-id]").forEach((b) => b.addEventListener("click", () => decideLink(b)));
+}
+
+async function decideLink(btn) {
+  const reviewer = $("reviewer").value.trim() || "reviewer";
+  localStorage.setItem("reviewer", reviewer);
+  btn.disabled = true;
+  try {
+    await api(`/api/links/${btn.dataset.id}/decision`, { method: "POST", body: JSON.stringify({ decision: btn.dataset.d, reviewer }) });
+    toast(btn.dataset.d === "confirm" ? "Confirmed. It now counts in revenue at risk." : "Rejected. The matcher will try the next-best account.");
+    await load();
+  } catch (e) { toast("Failed: " + e.message); btn.disabled = false; }
+}
+
+$("reviewer").value = localStorage.getItem("reviewer") || "";
+$("status").addEventListener("change", load);
+load();
+</script>
+</body>
+</html>

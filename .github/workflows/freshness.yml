@@ -1,0 +1,21 @@
+# The independent staleness check. It runs outside the app, so it still fires
+# when the app itself has stopped (a dead worker raises no errors to alert on).
+# Set the repository variable FRESHNESS_URL to https://<your-app>/health/freshness.
+# A failed run emails the repo owner; swap in Slack/Teams/PagerDuty as needed.
+name: freshness-check
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # GitHub's scheduler is best-effort; production would use Azure Monitor or similar
+  workflow_dispatch:
+
+jobs:
+  check:
+    if: vars.FRESHNESS_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every source synced within the target?
+        run: |
+          code=$(curl -s -o body.json -w "%{http_code}" "${{ vars.FRESHNESS_URL }}")
+          cat body.json
+          test "$code" = "200"
