@@ -92,3 +92,11 @@ def test_stalled_deals(session):
     )
     out = metrics.stalled_deals(session, days=14)
     assert [x["hubspot_id"] for x in out["deals"]] == ["old"]
+
+
+def test_postgres_urls_use_psycopg3():
+    from app.db import normalize_url
+
+    assert normalize_url("postgresql://u:p@h/db?sslmode=require") == "postgresql+psycopg://u:p@h/db?sslmode=require"
+    assert normalize_url("postgres://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert normalize_url("sqlite:///./local.db") == "sqlite:///./local.db"

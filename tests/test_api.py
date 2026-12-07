@@ -61,3 +61,10 @@ def test_step_limit(client_factory):
     c = client_factory(llm=llm)
     r = c.post("/ask", json={"question": "loop forever"})
     assert "step limit" in r.json()["answer"]
+
+
+def test_dashboard_page_is_served(client_factory):
+    r = client_factory().get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    assert "Pipeline assistant" in r.text
