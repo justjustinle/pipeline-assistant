@@ -36,7 +36,7 @@ acquired company's jobs. If the case says otherwise, change `app/sources/simulat
 pip install -r requirements-dev.txt
 uvicorn app.main:app --reload          # http://localhost:8000, three SQLite files, nothing to set up
 python -m app.worker                   # optional: the scheduled sync, one cycle a minute
-pytest -q                              # 71 tests, no API key needed
+pytest -q                              # 78 tests, no API key needed
 ```
 
 The dashboard has a **Live** switch (on by default) that runs one cycle a minute while the
@@ -52,7 +52,10 @@ including the read-only jobs app user: `docker compose up --build`.
 | Data no more than 5 minutes old | `FRESHNESS_TARGET_MINUTES`, `metrics.freshness()` | Freshness chips top right; one per source |
 | IFS and the acquired company side by side | `business` column on every row; `v_business_summary` | The two cards on `/` |
 | Revenue at risk definition | `v_deals_at_risk` in `app/views.py` | Click a deal row: it lists the late jobs and the link that connects them |
-| 30 execs, read-only, Entra ID | **Not built.** See "What's not real" | |
+| Open pipeline per company, by stage and type | `v_pipeline`, `metrics.pipeline` | "Open pipeline by company": stage bars (red = at risk) and a type × stage table |
+| Every deal in one status: at risk, pending match, on track, won, lost | `v_deal_status` | "Deals by company": click the tabs; the header shows win rate |
+| Every job against its SLA: open/done × on time/over | `v_job_status` | "Service jobs vs SLA": click the tabs; jobs over 48h are tagged "puts revenue at risk" |
+| 30 execs, read-only, Entra ID | **Not built.** See "Limitations" | |
 
 ### Getting data out
 
@@ -114,60 +117,168 @@ someone confirms the matches.** The upstream fix is to store the Salesforce ID i
 
 ## Ask the dashboard (chatbot)
 
-A chat box on `/` answers questions like *"what's the biggest deal at risk and why?"* or
-*"which customers have the most late jobs?"*. It runs on **Claude Haiku 5.5**
-(`claude-haiku-5-5`, effort `low`) because it's cheap and a demo doesn't need more. Set
-`ASSISTANT_MODEL` to use another model. To turn it on, set `ANTHROPIC_API_KEY`. Without
-a key, the box says it's off and `/api/ask` returns 503.
+A chat box on `/` answers questions like *"what's the biggest deal at risk and why?"*,
+*"what's the win rate for each company?"* or *"how many IFS jobs met SLA?"*. Code:
+`app/assistant.py`; endpoint `POST /api/ask`; tests `tests/test_assistant.py`.
 
 **The rule that matters:** the model never produces a number on its own. It calls tools,
 and the tools read the **same SQL views the screen reads**, so the chat and the cards
-can't disagree. Under each answer, a "How I got this" section lists every lookup the
-model made, plus the trace ID that appears in the logs.
+can't disagree.
+
+### Architecture
+
+```
+ browser ──POST /api/ask {question, last 8 turns}──▶ FastAPI ──▶ loop (max 6 steps)
+                                                                 │  Claude: answer, or ask for tools
+                                                                 │  app: run tools ──▶ SQL views (read-only)
+                                                                 └─ tool results back to Claude ─┘
+ ◀── {answer, tool_calls, usage, trace_id} ──────────────────────
+```
+
+- **A loop I wrote myself, on the Messages API, inside the app.** The tools need the
+  dashboard database, which lives next to the app, so the loop runs there too.
+  Stateless: the browser sends the last 8 turns, and the server keeps nothing.
+- **Model:** Claude Haiku 5.5 (`claude-haiku-5-5`), effort `low`, `max_tokens` 4096. Cheap
+  and fast; the questions are lookups, not hard reasoning. `ASSISTANT_MODEL` swaps it.
+- **Off without a key:** no `ANTHROPIC_API_KEY` → `/api/ask` returns 503 and the box says why.
+
+### System prompt (`SYSTEM` in `assistant.py`)
+
+- **Definitions:** revenue at risk, unconfirmed exposure ("would add $X if confirmed", not
+  counted), unmatched %, the 5-minute freshness target.
+- **Rules:**
+  - Every number must come from a tool result in this conversation; never estimate or recall one.
+  - Report the companies side by side; don't add them together unless asked.
+  - Prefer the specific tools; use `run_sql` only when they can't answer.
+  - Say so when a source is stale.
+  - Be brief and lead with the answer.
+  - It can only read. If asked to change something, point to the review or operations page.
+
+### Tools
 
 | Tool | Reads | For |
 |---|---|---|
-| `get_business_summary` | `v_business_summary` | the two cards |
-| `list_deals_at_risk` | `v_deals_at_risk` | the table, filtered by business / confirmed vs pending |
+| `get_business_summary` | `v_business_summary` | the two headline cards |
+| `get_pipeline_breakdown` | `v_pipeline` | open pipeline by stage and type, with the at-risk part |
+| `list_deals_at_risk` | `v_deals_at_risk` | at-risk deals, confirmed vs pending match |
+| `list_deals` | `v_deal_status` | deals by status: at risk, on track, open, won, lost; win rates |
+| `list_jobs` | `v_job_status` | jobs against SLA; share of completed jobs that met SLA |
 | `explain_deal` | `v_late_job_links` | why one deal is at risk: which late jobs, which link, what score |
 | `search_accounts` | accounts, links, `v_jobs` | "what's going on with Contoso?" across all three systems |
 | `get_data_freshness` | `sync_state` | "is this up to date?" |
 | `get_metric_history` | `metric_snapshots` | "is it getting better?" |
 | `run_sql` | allow-listed views and tables | anything the fixed tools don't cover |
 
-**Guard rails on `run_sql`:**
-- SELECT/WITH only, one statement, no comments, a deny-list of write and system words
-- only allow-listed tables
-- wrapped as a subquery, which also makes data-modifying CTEs invalid
-- a read-only transaction with a 3s timeout on Postgres, or `query_only` on SQLite
-- 50-row cap
+### Guard rails and limits
 
-**Other limits:**
-- At most 6 steps per question.
-- Tool errors go back to the model so it can fix its query. They don't crash the request.
-- Refusals and `max_tokens` stops get handled.
+| Area | What's in place |
+|---|---|
+| Tool inputs | `strict: true` schemas; fixed choices (enums) for business, status and metric; `limit` clamped to 1–50 |
+| Tool output | results over 12,000 characters are cut, with a note telling the model to narrow the question |
+| `run_sql` | SELECT/WITH only · one statement · no comments · a deny-list of write and system words (`insert`, `drop`, `pragma`, `pg_`, `into`…) · only allow-listed tables (internal ones such as locks are excluded) · wrapped as a subquery, which makes data-modifying CTEs invalid · read-only transaction and 3 s timeout on Postgres, `query_only` on SQLite · at most 50 rows |
+| Loop | at most 6 model calls per question, then "try a more specific question" |
+| History | last 8 turns, 4,000 characters each; question 2,000 characters max |
+| Failures | tool errors go back to the model as `is_error` results so it can fix its query · a refusal gets a polite fallback · a `max_tokens` stop returns the partial answer with a note · parallel tool calls are answered in one message |
+| Transparency | "How I got this" under each answer: every lookup and its inputs, the model, the tokens, and a trace ID that also appears in the server's JSON logs |
 
-Tests use a scripted fake Claude (`tests/test_assistant.py`), so CI needs no key.
+### Tests
 
-What I'd add for production:
-- Entra ID identity passed through to row-level rules
-- an eval set of real exec questions with known answers from the views
-- logging of token cost per question
+A scripted fake Claude stands in for the API, so CI needs no key. The tests check:
+- tool results equal the view numbers
+- parallel tool calls, history trimming, the step cap, refusals and `max_tokens` stops
+- 10 SQL attacks that must be rejected, and queries that must be allowed
+- the database connection stays read-only even when the guard is bypassed
 
-## What's not real, and what I'd say about it
+## Architecture tradeoffs
 
-- **Login.** No Entra ID here. In production: Entra ID sign-in (App Service / Container Apps
-  built-in auth, or MSAL), one app role "Exec Viewer" for the 30 people, read-only by
-  construction because the screen only reads views.
-- **The BI tool.** The case picks the company's BI tool in DirectQuery mode over these views.
-  This repo's pages stand in for it. The views are plain SQL, so a BI tool can query them
-  as they are.
-- **Scheduling on the demo host.** Vercel's free plan can only schedule once a day, so the
-  minute-by-minute sync runs while a page is open (Live mode), and the nightly
-  reconciliation runs from Vercel Cron. In production: a scheduled container job (or the
-  `app.worker` process) every minute.
-- **IFS Cloud's API.** Modelled on its OData projections from public docs; field names are
-  illustrative. Salesforce's shapes are close to the real thing.
+What I chose, what I chose against, and what it costs.
+
+### Data pipeline
+
+| Choice | Instead of | Why | What it costs |
+|---|---|---|---|
+| **Polling every minute, incremental by watermark** | Webhooks, CDC, platform events | Works the same for all three sources, including a jobs app that has no events. Easy to replay and reason about. Meets a 5-minute target with room to spare. | Up to a minute of lag. API calls even when nothing changed. Deletes are invisible to a delta query, hence the nightly reconciliation. |
+| **No message queue** | Kafka / Service Bus between sources and the DB | We pull at our own pace, so there's nothing to buffer. One less system to run. | If we move to webhooks or CDC, a queue arrives with them. |
+| **Our own read model in Postgres** | Querying the source systems live from the screen | 30 execs refreshing would hit Salesforce API limits. The sources can't be joined to each other live. Lets us keep history and soft deletes. | A copy that can be up to 5 minutes old, and a sync pipeline to run and watch. |
+| **Watermark captured before fetching, minus a 30 s overlap** | Using the newest timestamp seen | A record changed mid-fetch can't be skipped. Clock skew between us and the source is absorbed. | A few rows are re-read every run; harmless because upserts are idempotent. |
+| **Lease lock in a table** | Postgres advisory lock, or relying on the scheduler | Works on any SQL database, including SQLite in tests. A crashed run's lock expires (TTL). | A crashed run blocks syncing until the TTL (5 min) passes. |
+| **Quarantine bad records and carry on** | Fail the whole run | One broken record can't freeze the dashboard. | Quarantined records are missing from the numbers until fixed; the Operations page shows how many. |
+| **Reconcile deletes nightly, refuse to delete over 50%** | Hourly full scans | Full ID scans are the expensive call. A bad response can't wipe the table. | A deleted deal can count for up to a day. |
+
+### Data model and metrics
+
+| Choice | Instead of | Why | What it costs |
+|---|---|---|---|
+| **Metrics as SQL views, computed on read** | Stored or pre-aggregated tables | One definition used by the screen, the chatbot and a BI tool. Nothing to go stale. "Late" is always correct the second a deadline passes. | Every page load recomputes. Fine at this size; at millions of rows I'd move to materialized views refreshed after each sync. |
+| **"Late" computed from `sla_deadline`, never stored** | An `is_late` column set by the sync | A stored flag goes stale the moment no sync runs. | The view has to do date maths each time. |
+| **`(source, source_id)` unique; newer copy wins** | Inserting rows as they come | Replays and overlaps can't create duplicates; out-of-order copies can't overwrite newer data. | Relies on the source's modified timestamp being honest. |
+| **Soft deletes (`deleted_at`)** | Hard deletes | Keeps history and makes a wrong reconciliation reversible. | Every query must filter `deleted_at IS NULL`; the views do it so callers don't have to. |
+| **Only confirmed account links count toward revenue at risk** | Counting pending matches too | A wrong auto-match would show an exec risk that isn't real. | The headline number is understated until someone reviews matches. The card shows the gap ("+$X more if confirmed"). |
+| **Match by stored ID, then email domain, then name; 95+ auto, 75–94 review** | Fuzzy-matching everything automatically | Mistakes are expensive and the review queue is small. People's decisions always win. | Someone has to work the review queue. Name matching is simple (normalised name similarity), so odd names need a person. |
+| **Daily snapshots, today's row overwritten each cycle** | A snapshot job at midnight | Nothing breaks if the midnight run is missed. | Only one point per day. Revenue-at-risk history before the first snapshot can't be rebuilt without Salesforce opportunity history. Late-job history can be rebuilt from timestamps. |
+
+### Hosting and front end
+
+| Choice | Instead of | Why | What it costs |
+|---|---|---|---|
+| **Vercel (serverless Python) + Neon Postgres, free plans** | Azure Container Apps + Azure Database for PostgreSQL | Free, no credit card, deploys from GitHub in seconds: right for a demo. | Vercel's free plan schedules only once a day, so the minute-by-minute sync runs while a page is open (Live mode). Cold starts. One build at a time. |
+| **Fake sources inside the same app** | Separate mock services | One deploy, nothing extra to host. The sync still talks real HTTP (status codes, paging, auth) and real SQL, so it can't tell. | Doesn't exercise network failures between hosts. The simulated IFS API is illustrative. |
+| **Plain HTML + JavaScript pages** | React, or the company's BI tool | No build step, fast to change. The views are plain SQL, so a BI tool in DirectQuery mode can sit on them unchanged. | No component reuse or client-side routing; fine for three pages. |
+
+### Chatbot
+
+| Choice | Instead of | Why | What it costs |
+|---|---|---|---|
+| **Fixed tools over the views, plus a guarded SQL escape hatch** | Free text-to-SQL only | Most questions hit tested, business-rule-correct tools. SQL covers the long tail. | The SQL tool needs layered guards, and its answers are only as good as the model's SQL. |
+| **Own loop on the Messages API, inside the app** | Managed Agents, where Anthropic hosts the loop | The tools need the dashboard database, which lives next to the app. Full control over limits and logging. No beta dependency. | We maintain the loop, retries and limits ourselves. |
+| **Haiku 5.5 at low effort** | Sonnet or Opus | A fraction of a cent per question; the work is lookups and summarising. | Weaker at multi-step analysis and tricky SQL. Switching models is one setting. |
+| **Stateless, history sent by the browser** | Server-side conversation store | Nothing to store or secure, and it fits serverless. | Conversations vanish on refresh, and a client could send fake history (it only affects its own answers). |
+| **Whole answer at once** | Streaming tokens | Simpler, and answers are short. | A few seconds of "Looking it up…" with no partial text. |
+
+## Limitations
+
+### Not built (would be in production)
+
+- **Login and access.** No Entra ID. Every page and endpoint is open, including the
+  ones that change state: `/api/cycle`, the chaos controls and review decisions.
+  Only reset can require `ADMIN_KEY`. In production: Entra ID sign-in (built-in auth on App
+  Service / Container Apps, or MSAL), an "Exec Viewer" role for the 30 people, and the
+  operations and review pages behind separate roles.
+- **The BI tool.** The case uses the company's BI tool in DirectQuery mode over these views.
+  This repo's pages stand in for it.
+- **A real scheduler.** On the demo host, syncing every minute depends on someone having
+  a page open. In production: a scheduled container job, or `python -m app.worker`, every minute.
+- **Alerting.** `/health/freshness` returns 503 when stale, and a GitHub Actions workflow
+  can poll it, but there's no paging or on-call.
+- **Chatbot hardening:**
+  - no rate limit or per-user cost cap on `/api/ask`
+  - no eval set of real exec questions with known answers
+  - token cost per question is logged but not totalled
+  - no row-level security tied to who is asking
+
+### Simplifications in the logic
+
+- **Won vs lost** is read from the stage name (`Closed Won`). Real Salesforce also has an
+  `IsWon` flag, which would be safer with custom stages.
+- **"On track"** means open and not caught by the risk rule. The rule covers only Renewal
+  and Upsell deals, so a New Business deal on an account with late jobs shows as on track.
+- **Revenue at risk counts each deal once,** however many late jobs it has. A deal on an
+  account matched to two service customers counts once.
+- **The late threshold (48h) is global.** Real SLAs differ by contract and priority.
+- **One currency.** Amounts are assumed to be USD; there's no FX conversion.
+- **Times are UTC** in the database. The page shows local time for job deadlines only.
+- **The SQL guard's deny-list is strict:** a query containing a word like `set` or
+  `update` anywhere, even inside a string, is rejected. That's safe, but it can refuse
+  an innocent query.
+
+### Demo environment
+
+- **The source systems are simulated.** Salesforce's API shapes are close to the real
+  thing; IFS Cloud's OData fields are illustrative, modelled on public docs.
+- **Data seeded before the close-date fix** has future close dates on some closed deals.
+  Operations → Reset reseeds with the fix (it wipes the demo data).
+- **Neon free tier** sleeps when idle, so the first request after a quiet spell is slow.
+- **Single region** (Vercel `iad1`, Neon `us-east-1`); no failover.
 
 ## Swapping in a real source
 
@@ -188,5 +299,5 @@ app/
   assistant.py    the chatbot: tools + guarded SQL + loop
   worker.py       the scheduler           main.py      API + pages
   static/         index.html (exec), review.html, ops.html
-tests/            71 tests; run on SQLite by default, Postgres with TEST_POSTGRES_URL
+tests/            78 tests; run on SQLite by default, Postgres with TEST_POSTGRES_URL
 ```
