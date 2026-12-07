@@ -55,3 +55,10 @@ def test_reset_needs_admin_key_when_set(client, monkeypatch):
 def test_maintenance_endpoints(client, path):
     client.post("/api/cycle")
     assert client.post(path).status_code == 200
+
+
+def test_pipeline_endpoint(client):
+    client.post("/api/cycle")
+    rows = client.get("/api/pipeline").json()
+    assert [r["business"] for r in rows] == ["IFS", "Acquired"]
+    assert all(r["total"]["deals"] > 0 and r["by_stage"] and r["by_type"] for r in rows)

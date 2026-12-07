@@ -7,6 +7,7 @@ screen cannot disagree.
 
 Tools:
 - get_business_summary   the two cards on the screen (v_business_summary)
+- get_pipeline_breakdown open pipeline per business by stage and type (v_pipeline)
 - list_deals_at_risk     the at-risk table (v_deals_at_risk), filterable
 - explain_deal           why one deal is at risk: its late jobs and the link used
 - search_accounts        find an account by name across all three sources
@@ -55,6 +56,8 @@ SQL_TABLES = {
                        "deal_name, type, stage, amount, close_date, sales_account_id, account_name, "
                        "risk_basis ('confirmed' counts, 'unconfirmed' = only via a pending match), late_jobs, "
                        "worst_overdue_hours",
+    "v_pipeline": "open pipeline per business by type and stage: business, type, stage, deals, amount, "
+                  "at_risk_deals, at_risk_amount (confirmed), unconfirmed_amount",
     "v_late_job_links": "late jobs walked to sales accounts: job_id, job_business, job_title, overdue_hours, "
                         "ops_account_id, ops_account_name, sales_account_id, link_status, link_method, link_score",
     "v_jobs": "live jobs: id, source, source_id, business, account_source_id, title, status, sla_deadline, "
@@ -163,6 +166,13 @@ TOOLS: list[dict] = [
         }),
     },
     {
+        "name": "get_pipeline_breakdown",
+        "description": "Open pipeline (all open deals, any type) for one or both businesses, broken down by "
+                       "stage and by deal type (New Business, Renewal, Upsell), with deal counts, amounts and the "
+                       "part of each that is at risk.",
+        "input_schema": _obj({"business": {"type": "string", "enum": ["IFS", "Acquired", "all"]}}),
+    },
+    {
         "name": "explain_deal",
         "description": "Why one deal is at risk: the deal, and each late job behind it with how overdue it is, "
                        "which customer record it belongs to, and the account link (method, score, status) that "
@@ -224,6 +234,13 @@ def tool_deals_at_risk(s: Session, args: dict) -> Any:
     limit = _clamp(args.get("limit"), 1, 50, 10)
     return {"total_matching": len(deals), "total_amount": sum(d["amount"] for d in deals),
             "deals": deals[:limit]}
+
+
+def tool_pipeline(s: Session, args: dict) -> Any:
+    out = metrics.pipeline(s)
+    if args.get("business") in ("IFS", "Acquired"):
+        out = [b for b in out if b["business"] == args["business"]]
+    return {"pipeline": out, "note": "open deals only; at_risk_amount counts confirmed links only"}
 
 
 def tool_explain_deal(s: Session, args: dict) -> Any:
@@ -312,6 +329,7 @@ def tool_run_sql(s: Session, args: dict) -> Any:
 HANDLERS: dict[str, Callable[[Session, dict], Any]] = {
     "get_business_summary": tool_business_summary,
     "list_deals_at_risk": tool_deals_at_risk,
+    "get_pipeline_breakdown": tool_pipeline,
     "explain_deal": tool_explain_deal,
     "search_accounts": tool_search_accounts,
     "get_data_freshness": tool_freshness,

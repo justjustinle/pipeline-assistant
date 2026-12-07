@@ -1,4 +1,5 @@
 """Revenue at risk and the other numbers, computed by the SQL views."""
+import pytest
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -104,3 +105,30 @@ def test_rebuild_late_jobs_from_timestamps(world):
     assert by_day[today - timedelta(days=1)] == 1   # 48h+ late by then
     assert by_day[today - timedelta(days=6)] == 0   # not yet past SLA
     assert all(isinstance(d, date) for d in by_day)
+
+
+def test_pipeline_breakdown_ties_out(seeded):
+    """Per company: the stage and type breakdowns add up to the open deals, and the
+    at-risk part equals revenue at risk on the cards."""
+    from sqlalchemy import text
+
+    from app import metrics
+
+    with seeded.dashboard_session() as s:
+        pipe = metrics.pipeline(s)
+        summary = {b["business"]: b for b in metrics.business_summary(s)}
+        raw = {r.business: (int(r.n), float(r.amt)) for r in s.execute(text(
+            "SELECT business, COUNT(*) AS n, SUM(amount) AS amt FROM deals "
+            "WHERE deleted_at IS NULL AND is_closed = false GROUP BY business"))}
+    assert [p["business"] for p in pipe] == ["IFS", "Acquired"]
+    for p in pipe:
+        t = p["total"]
+        assert (t["deals"], round(t["amount"], 2)) == (raw[p["business"]][0], round(raw[p["business"]][1], 2))
+        assert sum(x["amount"] for x in p["by_stage"]) == pytest.approx(t["amount"])
+        assert sum(x["deals"] for x in p["by_type"]) == t["deals"]
+        for ty in p["by_type"]:
+            assert sum(c["amount"] for c in ty["cells"]) == pytest.approx(ty["amount"])
+        assert t["at_risk_amount"] == pytest.approx(summary[p["business"]]["revenue_at_risk"])
+        assert t["unconfirmed_amount"] == pytest.approx(summary[p["business"]]["unconfirmed_exposure"])
+        known = [st for st in p["stages"] if st in metrics.STAGE_ORDER]
+        assert known == [st for st in metrics.STAGE_ORDER if st in known]

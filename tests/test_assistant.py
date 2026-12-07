@@ -151,6 +151,13 @@ def test_search_accounts_shows_links_and_jobs(seeded):
     assert "error" in too_short
 
 
+def test_pipeline_tool_filters_by_company(seeded):
+    with seeded.dashboard_session() as s:
+        out = json.loads(assistant.execute_tool(s, "get_pipeline_breakdown", {"business": "Acquired"})[0])
+        assert [p["business"] for p in out["pipeline"]] == ["Acquired"]
+        assert out["pipeline"] == [p for p in metrics.pipeline(s) if p["business"] == "Acquired"]
+
+
 def test_metric_history(seeded):
     with seeded.dashboard_session() as s:
         out = json.loads(assistant.execute_tool(s, "get_metric_history", {"metric": "late_jobs", "days": 7})[0])

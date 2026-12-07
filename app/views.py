@@ -18,6 +18,7 @@ VIEW_ORDER = [
     "v_jobs",
     "v_late_job_links",
     "v_deals_at_risk",
+    "v_pipeline",
     "v_business_summary",
 ]
 
@@ -81,6 +82,20 @@ def view_definitions(dialect: str, late_hours: int | None = None) -> dict[str, s
               AND d.type IN ('Renewal', 'Upsell')
             GROUP BY d.id, d.source_id, d.business, d.name, d.type, d.stage, d.amount,
                      d.close_date, sa.id, sa.name
+        """,
+        # Open pipeline per business, by deal type and stage, with the part that is at risk.
+        "v_pipeline": """
+            SELECT d.business, d.type, d.stage,
+                   COUNT(*)                                   AS deals,
+                   COALESCE(SUM(d.amount), 0)                 AS amount,
+                   SUM(CASE WHEN r.risk_basis = 'confirmed' THEN 1 ELSE 0 END)           AS at_risk_deals,
+                   COALESCE(SUM(CASE WHEN r.risk_basis = 'confirmed' THEN d.amount END), 0) AS at_risk_amount,
+                   COALESCE(SUM(CASE WHEN r.risk_basis = 'unconfirmed' THEN d.amount END), 0)
+                                                              AS unconfirmed_amount
+            FROM deals d
+            LEFT JOIN v_deals_at_risk r ON r.deal_id = d.id
+            WHERE d.deleted_at IS NULL AND d.is_closed = false
+            GROUP BY d.business, d.type, d.stage
         """,
         # One row per business: the numbers the exec screen shows side by side.
         "v_business_summary": """

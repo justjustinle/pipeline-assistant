@@ -59,6 +59,45 @@ def deals_at_risk(session: Session, basis: str | None = None) -> list[dict]:
     } for r in rows]
 
 
+# Salesforce's default sales process. Stages we don't know go at the end.
+STAGE_ORDER = ["Prospecting", "Qualification", "Proposal", "Negotiation"]
+TYPE_ORDER = ["New Business", "Renewal", "Upsell"]
+
+
+def _ordered(values, order):
+    return sorted(set(values), key=lambda v: (order.index(v) if v in order else len(order), str(v)))
+
+
+def pipeline(session: Session) -> list[dict]:
+    """Open pipeline for each business, broken down by deal type and stage (v_pipeline)."""
+    rows = session.execute(text("SELECT * FROM v_pipeline")).mappings().all()
+    out = []
+    for biz in ("IFS", "Acquired"):
+        mine = [r for r in rows if r["business"] == biz]
+        stages = _ordered([r["stage"] or "(none)" for r in mine], STAGE_ORDER)
+        types = _ordered([r["type"] or "(none)" for r in mine], TYPE_ORDER)
+
+        def total(pred):
+            sel = [r for r in mine if pred(r)]
+            return {"deals": sum(int(r["deals"]) for r in sel), "amount": sum(_f(r["amount"]) for r in sel),
+                    "at_risk_deals": sum(int(r["at_risk_deals"] or 0) for r in sel),
+                    "at_risk_amount": sum(_f(r["at_risk_amount"]) for r in sel),
+                    "unconfirmed_amount": sum(_f(r["unconfirmed_amount"]) for r in sel)}
+
+        out.append({
+            "business": biz,
+            "total": total(lambda r: True),
+            "stages": stages,
+            "by_stage": [{"stage": st, **total(lambda r, st=st: (r["stage"] or "(none)") == st)} for st in stages],
+            "by_type": [{
+                "type": ty, **total(lambda r, ty=ty: (r["type"] or "(none)") == ty),
+                "cells": [{"stage": st, **total(lambda r, ty=ty, st=st: (r["type"] or "(none)") == ty
+                                                   and (r["stage"] or "(none)") == st)} for st in stages],
+            } for ty in types],
+        })
+    return out
+
+
 def late_jobs_for_deal(session: Session, deal_source_id: str) -> list[dict]:
     rows = session.execute(text("""
         SELECT x.job_id, x.job_title, x.job_business, x.overdue_hours, x.ops_account_name,

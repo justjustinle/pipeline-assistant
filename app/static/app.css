@@ -90,3 +90,15 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .chipbtn { font-size: 13px; padding: 3px 10px; border-radius: 999px; }
 .ask { margin-top: 10px; flex-wrap: nowrap; }
 .ask input { flex: 1; min-width: 0; padding: 8px 10px; }
+.section-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
+.section-head h2 { font-size: 15px; margin: 0; }
+.stack { display: grid; gap: 20px; }
+.bad { color: var(--bad); }
+.bars { display: grid; gap: 8px; margin: 16px 0 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.bar-row { display: grid; grid-template-columns: 110px 1fr 90px; gap: 10px; align-items: center; font-size: 13px; }
+.bar { height: 14px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.bar .fill { height: 100%; background: var(--accent); border-radius: 4px; display: flex; justify-content: flex-end; min-width: 2px; }
+.bar .risk { height: 100%; background: var(--bad); }
+.bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+table.compact { font-size: 13px; }
+table.compact th, table.compact td { padding: 6px 4px; }

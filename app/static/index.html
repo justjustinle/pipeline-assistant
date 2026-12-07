@@ -24,9 +24,17 @@
     <div class="card biz"><div class="empty">Loading…</div></div>
   </section>
 
-  <section class="card">
-    <h2>
-      <span>Deals at risk <span class="sub" id="riskCount"></span></span>
+  <section>
+    <div class="section-head"><h2>Open pipeline by company</h2>
+      <span class="sub">All open deals, by stage and type. Red = at risk (confirmed links).</span></div>
+    <div class="grid2">
+      <div class="card biz IFS" id="pipe-IFS"><div class="empty">Loading…</div></div>
+      <div class="card biz Acquired" id="pipe-Acquired"><div class="empty">Loading…</div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><h2>Deals at risk by company</h2>
       <span class="row">
         <label class="sub" for="basis">Show</label>
         <select id="basis">
@@ -34,9 +42,11 @@
           <option value="unconfirmed">Pending matches only (not counted)</option>
           <option value="">Both</option>
         </select>
-      </span>
-    </h2>
-    <div id="deals"></div>
+      </span></div>
+    <div class="stack">
+      <div class="card biz IFS"><h2><span><span class="tag IFS">IFS</span> deals at risk <span class="sub" id="riskCount-IFS"></span></span></h2><div id="deals-IFS"></div></div>
+      <div class="card biz Acquired"><h2><span><span class="tag Acquired">Acquired company</span> deals at risk <span class="sub" id="riskCount-Acquired"></span></span></h2><div id="deals-Acquired"></div></div>
+    </div>
   </section>
 
   <section class="card" id="askCard">
@@ -97,18 +107,16 @@ async function loadSummary() {
     a red chip means it isn't.`;
 }
 
-async function loadDeals() {
-  const basis = $("basis").value;
-  const deals = await api("/api/at-risk" + (basis ? `?basis=${basis}` : ""));
-  $("riskCount").textContent = `(${deals.length})`;
-  if (!deals.length) { $("deals").innerHTML = `<div class="empty">Nothing at risk right now.</div>`; return; }
-  $("deals").innerHTML = `
+const BIZ_LABEL = { IFS: "IFS", Acquired: "Acquired company" };
+
+function dealsTable(deals) {
+  if (!deals.length) return `<div class="empty">Nothing at risk right now.</div>`;
+  return `
     <table>
-      <thead><tr><th>Account</th><th>Business</th><th>Deal</th><th>Stage</th><th class="num">Amount</th><th class="num">Late jobs</th><th class="num">Worst</th><th>Link</th></tr></thead>
+      <thead><tr><th>Account</th><th>Deal</th><th>Stage</th><th class="num">Amount</th><th class="num">Late jobs</th><th class="num">Worst</th><th>Link</th></tr></thead>
       <tbody>${deals.map((d) => `
         <tr class="clickable" data-deal="${esc(d.deal_id)}">
           <td>${esc(d.account)}<div class="sub mono">${esc(d.deal_id)}</div></td>
-          <td><span class="tag ${d.business}">${d.business}</span></td>
           <td>${esc(d.type)}<div class="sub">closes ${esc(d.close_date ?? "–")}</div></td>
           <td>${esc(d.stage)}</td>
           <td class="num">${money.format(d.amount)}</td>
@@ -118,7 +126,48 @@ async function loadDeals() {
         </tr>`).join("")}
       </tbody>
     </table>`;
+}
+
+async function loadDeals() {
+  const basis = $("basis").value;
+  const deals = await api("/api/at-risk" + (basis ? `?basis=${basis}` : ""));
+  for (const biz of ["IFS", "Acquired"]) {
+    const mine = deals.filter((d) => d.business === biz);
+    const total = mine.reduce((n, d) => n + d.amount, 0);
+    $(`riskCount-${biz}`).textContent = `· ${mine.length} deal${mine.length === 1 ? "" : "s"}, ${money.format(total)}`;
+    $(`deals-${biz}`).innerHTML = dealsTable(mine);
+  }
   document.querySelectorAll("tr[data-deal]").forEach((tr) => tr.addEventListener("click", () => toggleJobs(tr)));
+}
+
+function pipelineCard(p) {
+  const t = p.total;
+  if (!t.deals) return `<div class="biz-name"><span class="tag ${p.business}">${BIZ_LABEL[p.business]}</span></div><div class="empty">No open deals.</div>`;
+  const max = Math.max(...p.by_stage.map((s) => s.amount), 1);
+  const bars = p.by_stage.map((s) => `
+    <div class="bar-row">
+      <div class="bar-label">${esc(s.stage)}<div class="sub">${s.deals} deal${s.deals === 1 ? "" : "s"}</div></div>
+      <div class="bar"><div class="fill" style="width:${(100 * s.amount / max).toFixed(1)}%">
+        <div class="risk" style="width:${s.amount ? (100 * s.at_risk_amount / s.amount).toFixed(1) : 0}%"></div></div></div>
+      <div class="bar-value">${moneyShort(s.amount)}${s.at_risk_amount ? `<div class="sub bad">${moneyShort(s.at_risk_amount)} at risk</div>` : ""}</div>
+    </div>`).join("");
+  const cell = (c) => c.deals ? `${moneyShort(c.amount)}<div class="sub">${c.deals}${c.at_risk_deals ? ` · <span class="bad">${c.at_risk_deals} at risk</span>` : ""}</div>` : '<span class="sub">–</span>';
+  const table = `
+    <table class="compact">
+      <thead><tr><th>Type</th>${p.stages.map((s) => `<th class="num">${esc(s)}</th>`).join("")}<th class="num">Total</th></tr></thead>
+      <tbody>${p.by_type.map((ty) => `<tr><td>${esc(ty.type)}</td>${ty.cells.map((c) => `<td class="num">${cell(c)}</td>`).join("")}<td class="num"><b>${cell(ty)}</b></td></tr>`).join("")}</tbody>
+    </table>`;
+  return `
+    <div class="biz-name"><span class="tag ${p.business}">${BIZ_LABEL[p.business]}</span></div>
+    <div class="big">${money.format(t.amount)}</div>
+    <div class="sub">${t.deals} open deals · <span class="bad">${money.format(t.at_risk_amount)} at risk</span> (${t.amount ? Math.round(100 * t.at_risk_amount / t.amount) : 0}%)</div>
+    <div class="bars">${bars}</div>
+    ${table}`;
+}
+
+async function loadPipeline() {
+  const rows = await api("/api/pipeline");
+  for (const p of rows) $(`pipe-${p.business}`).innerHTML = pipelineCard(p);
 }
 
 async function toggleJobs(tr) {
@@ -126,7 +175,7 @@ async function toggleJobs(tr) {
   const jobs = await api(`/api/at-risk/${encodeURIComponent(tr.dataset.deal)}/jobs`);
   const row = document.createElement("tr");
   row.className = "detail";
-  row.innerHTML = `<td colspan="8"><b>Why:</b> ${jobs.map((j) => `${esc(j.title)} <span class="mono">${esc(j.job)}</span>
+  row.innerHTML = `<td colspan="7"><b>Why:</b> ${jobs.map((j) => `${esc(j.title)} <span class="mono">${esc(j.job)}</span>
     for ${esc(j.ops_account)}, ${overdueText(j.overdue_hours)} past SLA, linked by ${esc(j.link)}`).join("<br>")}</td>`;
   tr.after(row);
 }
@@ -154,6 +203,7 @@ async function loadTrend() {
 // --- chat -------------------------------------------------------------------------
 const SUGGESTIONS = [
   "How much revenue is at risk in each business?",
+  "Break down the Acquired company's pipeline by stage.",
   "What is the biggest deal at risk, and why?",
   "How much more would be at risk if pending matches were confirmed?",
   "Is the data fresh right now?",
@@ -230,7 +280,7 @@ $("askClear").addEventListener("click", () => { chatHistory.length = 0; $("chat"
 initChat().catch(() => {});
 
 async function refresh() {
-  try { await Promise.all([loadSummary(), loadDeals(), loadTrend()]); }
+  try { await Promise.all([loadSummary(), loadPipeline(), loadDeals(), loadTrend()]); }
   catch (e) { toast("Could not load: " + e.message); }
 }
 

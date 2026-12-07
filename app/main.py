@@ -122,6 +122,11 @@ def api_at_risk(basis: Literal["confirmed", "unconfirmed"] | None = None,
     return metrics.deals_at_risk(session, basis)
 
 
+@app.get("/api/pipeline")
+def api_pipeline(session: Session = Depends(get_session)) -> list[dict]:
+    return metrics.pipeline(session)
+
+
 @app.get("/api/at-risk/{deal_id}/jobs")
 def api_at_risk_jobs(deal_id: str, session: Session = Depends(get_session)) -> list[dict]:
     return metrics.late_jobs_for_deal(session, deal_id)
