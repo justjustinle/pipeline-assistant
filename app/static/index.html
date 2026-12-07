@@ -3,308 +3,294 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pipeline assistant</title>
-<style>
-  :root {
-    --bg: #f6f7f9; --card: #fff; --ink: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
-    --accent: #2f5bd3; --accent-soft: #e8eefc; --warn: #b4540a; --warn-soft: #fdf1e6; --bad: #b3261e;
-    --radius: 10px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #111417; --card: #1a1e23; --ink: #e8eaed; --muted: #9aa3ad; --line: #2b3138;
-      --accent: #7c9cf0; --accent-soft: #1f2a44; --warn: #f0a35e; --warn-soft: #3a2a1b; --bad: #f2867f;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
-  header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between;
-           padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
-  h1 { font-size: 18px; margin: 0; }
-  .fresh { color: var(--muted); font-size: 13px; }
-  .fresh.stale { color: var(--warn); }
-  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  label { font-size: 13px; color: var(--muted); }
-  select, input, button, textarea { font: inherit; color: inherit; }
-  select, input, textarea { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-  button { border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
-  button.ghost { background: transparent; color: var(--accent); }
-  button:disabled { opacity: .55; cursor: default; }
-  main { max-width: 1100px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
-  .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
-  .tile .label { color: var(--muted); font-size: 13px; }
-  .tile .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  .tile .note { color: var(--muted); font-size: 12px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
-  .bar-row { display: grid; grid-template-columns: 150px 1fr 90px; gap: 10px; align-items: center; margin: 8px 0; font-size: 14px; }
-  .bar-track { background: var(--accent-soft); border-radius: 4px; height: 14px; overflow: hidden; }
-  .bar { background: var(--accent); height: 100%; border-radius: 4px; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
-  .sub { color: var(--muted); font-size: 12px; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
-  th { color: var(--muted); font-weight: 500; font-size: 13px; }
-  td.num, th.num { text-align: right; }
-  .pill { display: inline-block; white-space: nowrap; padding: 1px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 12px; }
-  .empty { color: var(--muted); padding: 10px 0; }
-  .ask-form { display: flex; gap: 10px; }
-  .ask-form textarea { flex: 1; min-height: 44px; resize: vertical; }
-  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  .examples button { font-size: 13px; padding: 3px 10px; }
-  .answer { margin-top: 16px; white-space: pre-wrap; }
-  .meta { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12px; }
-  .meta code { font-size: 12px; }
-  .error { color: var(--bad); }
-  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
-  .toast.show { opacity: 1; }
-</style>
+<title>Revenue at risk · IFS exec dashboard</title>
+<link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header>
-  <div>
-    <h1>Pipeline assistant</h1>
-    <div class="fresh" id="fresh">Loading…</div>
+<header class="top">
+  <div class="row">
+    <h1>Revenue at risk</h1>
+    <nav id="nav"></nav>
   </div>
-  <div class="controls">
-    <label for="owner">Viewing as</label>
-    <select id="owner">
-      <option value="">All owners</option>
-      <option value="101">Owner 101</option>
-      <option value="102">Owner 102</option>
-      <option value="103">Owner 103</option>
-    </select>
-    <button class="ghost" id="syncBtn" title="Pull the latest deals from HubSpot">Sync now</button>
+  <div class="row">
+    <div class="fresh-row" id="fresh"></div>
+    <label class="toggle" title="Run the sync pipeline every minute while this page is open"><input type="checkbox" id="live"> Live</label>
   </div>
 </header>
 
 <main>
-  <section class="tiles">
-    <div class="card tile"><div class="label">Open deals</div><div class="value" id="tOpen">–</div></div>
-    <div class="card tile"><div class="label">Open pipeline</div><div class="value" id="tAmount">–</div><div class="note" id="tMissing"></div></div>
-    <div class="card tile"><div class="label">Stalled deals</div><div class="value" id="tStalled">–</div><div class="note" id="tStalledNote"></div></div>
-    <div class="card tile"><div class="label">Stalled value</div><div class="value" id="tStalledAmt">–</div></div>
+  <section class="grid2" id="businesses">
+    <div class="card biz"><div class="empty">Loading…</div></div>
+    <div class="card biz"><div class="empty">Loading…</div></div>
   </section>
 
-  <section class="grid2">
-    <div class="card">
-      <h2>Open pipeline by stage</h2>
-      <div id="stages"></div>
+  <section>
+    <div class="section-head"><h2>Open pipeline by company</h2>
+      <span class="sub">All open deals, by stage and type. Red = at risk (confirmed links).</span></div>
+    <div class="grid2">
+      <div class="card biz IFS" id="pipe-IFS"><div class="empty">Loading…</div></div>
+      <div class="card biz Acquired" id="pipe-Acquired"><div class="empty">Loading…</div></div>
     </div>
-    <div class="card">
-      <h2>
-        <span>Stalled deals</span>
-        <span><label for="days">No update in</label>
-          <select id="days">
-            <option>7</option><option selected>14</option><option>21</option><option>30</option><option>60</option>
-          </select> <label>days</label></span>
-      </h2>
-      <div id="stalled"></div>
+  </section>
+
+  <section>
+    <div class="section-head"><h2>Deals at risk by company</h2>
+      <span class="row">
+        <label class="sub" for="basis">Show</label>
+        <select id="basis">
+          <option value="confirmed">Confirmed links (counted)</option>
+          <option value="unconfirmed">Pending matches only (not counted)</option>
+          <option value="">Both</option>
+        </select>
+      </span></div>
+    <div class="stack">
+      <div class="card biz IFS"><h2><span><span class="tag IFS">IFS</span> deals at risk <span class="sub" id="riskCount-IFS"></span></span></h2><div id="deals-IFS"></div></div>
+      <div class="card biz Acquired"><h2><span><span class="tag Acquired">Acquired company</span> deals at risk <span class="sub" id="riskCount-Acquired"></span></span></h2><div id="deals-Acquired"></div></div>
     </div>
+  </section>
+
+  <section class="card" id="askCard">
+    <h2><span>Ask the dashboard <span class="sub" id="askModel"></span></span>
+      <button class="ghost" id="askClear" type="button">Clear</button></h2>
+    <div id="chat" class="chat"></div>
+    <div class="suggest" id="suggest"></div>
+    <form id="askForm" class="row ask">
+      <input id="askInput" autocomplete="off" placeholder="e.g. Which Acquired deals are at risk and why?" maxlength="2000">
+      <button id="askBtn">Ask</button>
+    </form>
   </section>
 
   <section class="card">
-    <h2>Ask the assistant</h2>
-    <form class="ask-form" id="askForm">
-      <textarea id="question" maxlength="500" placeholder="e.g. Which of my deals have gone quiet, and what are they worth?"></textarea>
-      <button type="submit" id="askBtn">Ask</button>
-    </form>
-    <div class="examples">
-      <button class="ghost" type="button">What's my open pipeline by stage?</button>
-      <button class="ghost" type="button">Which deals have gone quiet for 2 weeks?</button>
-      <button class="ghost" type="button">Tell me about deal 9001</button>
-    </div>
-    <div id="answerBox"></div>
+    <h2><span>Daily snapshots</span><span class="sub">Kept from today; earlier late-job counts rebuilt from job timestamps</span></h2>
+    <div id="trend"></div>
   </section>
+
+  <p class="note" id="definition"></p>
 </main>
 <div class="toast" id="toast"></div>
 
+<script src="/static/common.js"></script>
 <script>
-const $ = (id) => document.getElementById(id);
-const money = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const STAGE_NAMES = {
-  appointmentscheduled: "Appointment scheduled", qualifiedtobuy: "Qualified to buy",
-  presentationscheduled: "Presentation scheduled", decisionmakerboughtin: "Decision maker bought in",
-  contractsent: "Contract sent", closedwon: "Closed won", closedlost: "Closed lost",
-};
-const stageName = (s) => STAGE_NAMES[s] || s;
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let summary = null;
 
-function headers(extra = {}) {
-  const h = { ...extra };
-  const owner = $("owner").value;
-  if (owner) h["X-Owner-Id"] = owner;
-  return h;
+function bizCard(b) {
+  const pendingNote = b.unconfirmed_exposure > 0
+    ? `<div class="sub">+ ${money.format(b.unconfirmed_exposure)} more if <a href="/review">${b.pending_matches} pending match${b.pending_matches === 1 ? "" : "es"}</a> are confirmed</div>`
+    : `<div class="sub">No pending matches affect this number</div>`;
+  return `
+    <div class="biz-name"><span class="tag ${b.business}">${b.business === "IFS" ? "IFS" : "Acquired company"}</span></div>
+    <div class="big">${money.format(b.revenue_at_risk)}</div>
+    <div class="sub">${b.deals_at_risk} renewal/upsell deal${b.deals_at_risk === 1 ? "" : "s"} on accounts with a job over ${summary.late_after_hours}h past SLA</div>
+    ${pendingNote}
+    <div class="kpis">
+      <div class="kpi"><div class="label">Open renewal + upsell</div><div class="value">${moneyShort(b.open_renewal_upsell)}</div><div class="sub">${b.open_renewal_upsell_deals} deals</div></div>
+      <div class="kpi"><div class="label">Jobs >${summary.late_after_hours}h past SLA</div><div class="value">${b.late_jobs}</div><div class="sub">of ${b.open_jobs} open</div></div>
+      <div class="kpi"><div class="label">Unmatched customers</div><div class="value">${b.unmatched_pct}%</div><div class="sub">${b.unmatched_accounts} of ${b.ops_accounts} not linked to a confirmed sales account</div></div>
+    </div>`;
 }
 
-async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: headers(opts.headers) });
-  let body = null;
-  try { body = await res.json(); } catch { /* not JSON */ }
-  if (!res.ok) {
-    const err = new Error((body && body.detail) || `${res.status} ${res.statusText}`);
-    err.status = res.status;
-    err.traceId = res.headers.get("X-Trace-Id");
-    throw err;
-  }
-  return body;
+async function loadSummary() {
+  summary = await api("/api/summary");
+  const order = ["IFS", "Acquired"];
+  const cards = document.querySelectorAll("#businesses .biz");
+  order.forEach((name, i) => {
+    const b = summary.businesses.find((x) => x.business === name);
+    cards[i].className = `card biz ${name}`;
+    cards[i].innerHTML = bizCard(b);
+  });
+  renderFreshness($("fresh"), summary.freshness, summary.target_minutes);
+  const pending = summary.businesses.reduce((n, b) => n + b.pending_matches, 0);
+  $("nav").innerHTML = navHtml("dash", pending);
+  $("definition").innerHTML = `<b>Revenue at risk</b> = open Renewal and Upsell value on accounts that have a job more than
+    ${summary.late_after_hours} hours past its SLA. Only confirmed account links count. "Late" is worked out from SLA
+    deadlines each time you load the page, never stored. Each source should be no more than ${summary.target_minutes} minutes old;
+    a red chip means it isn't.`;
 }
 
-function toast(msg) {
-  const t = $("toast");
-  t.textContent = msg;
-  t.classList.add("show");
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove("show"), 3000);
-}
+const BIZ_LABEL = { IFS: "IFS", Acquired: "Acquired company" };
 
-function ago(iso) {
-  if (!iso) return null;
-  const d = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : iso + "Z");
-  const mins = Math.round((Date.now() - d) / 60000);
-  if (mins < 1) return { text: "just now", mins };
-  if (mins < 60) return { text: `${mins} min ago`, mins };
-  const h = Math.round(mins / 60);
-  if (h < 48) return { text: `${h} h ago`, mins };
-  return { text: `${Math.round(h / 24)} days ago`, mins };
-}
-
-function showFreshness(asOf) {
-  const el = $("fresh");
-  const a = ago(asOf);
-  if (!a) {
-    el.textContent = "No successful sync yet. Press Sync now to load deals.";
-    el.className = "fresh stale";
-    return;
-  }
-  el.textContent = `Data as of ${new Date(asOf + (asOf.endsWith("Z") ? "" : "Z")).toLocaleString()} (${a.text})`;
-  el.className = "fresh" + (a.mins > 30 ? " stale" : "");
-}
-
-function renderSummary(s) {
-  $("tOpen").textContent = s.open_deals;
-  $("tAmount").textContent = money.format(s.total_open_amount);
-  $("tMissing").textContent = s.missing_amount ? `${s.missing_amount} deal(s) have no amount` : "";
-  const max = Math.max(1, ...s.by_stage.map((r) => r.amount));
-  $("stages").innerHTML = s.by_stage.length
-    ? s.by_stage.map((r) => `
-        <div class="bar-row">
-          <div>${esc(stageName(r.stage))}<div class="sub">${r.count} deal${r.count === 1 ? "" : "s"}</div></div>
-          <div class="bar-track"><div class="bar" style="width:${(r.amount / max) * 100}%"></div></div>
-          <div class="num">${money.format(r.amount)}</div>
-        </div>`).join("")
-    : `<div class="empty">No open deals.</div>`;
-  showFreshness(s.as_of);
-}
-
-function renderStalled(s) {
-  $("tStalled").textContent = s.count;
-  $("tStalledNote").textContent = `no update in ${s.days}+ days`;
-  const total = s.deals.reduce((sum, d) => sum + (d.amount || 0), 0);
-  $("tStalledAmt").textContent = money.format(total);
-  if (!s.deals.length) {
-    $("stalled").innerHTML = `<div class="empty">Nothing stalled. Every open deal was updated in the last ${s.days} days.</div>`;
-    return;
-  }
-  $("stalled").innerHTML = `
+function dealsTable(deals) {
+  if (!deals.length) return `<div class="empty">Nothing at risk right now.</div>`;
+  return `
     <table>
-      <thead><tr><th>Deal</th><th>Stage</th><th class="num">Amount</th><th class="num">Quiet for</th></tr></thead>
-      <tbody>${s.deals.map((d) => `
-        <tr>
-          <td>${esc(d.name)}<div class="sub">#${esc(d.hubspot_id)} · owner ${esc(d.owner_id ?? "–")}</div></td>
-          <td>${esc(stageName(d.stage))}</td>
-          <td class="num">${d.amount == null ? "–" : money.format(d.amount)}</td>
-          <td class="num"><span class="pill">${esc(ago(d.last_modified).text.replace(" ago", ""))}</span></td>
+      <thead><tr><th>Account</th><th>Deal</th><th>Stage</th><th class="num">Amount</th><th class="num">Late jobs</th><th class="num">Worst</th><th>Link</th></tr></thead>
+      <tbody>${deals.map((d) => `
+        <tr class="clickable" data-deal="${esc(d.deal_id)}">
+          <td>${esc(d.account)}<div class="sub mono">${esc(d.deal_id)}</div></td>
+          <td>${esc(d.type)}<div class="sub">closes ${esc(d.close_date ?? "–")}</div></td>
+          <td>${esc(d.stage)}</td>
+          <td class="num">${money.format(d.amount)}</td>
+          <td class="num">${d.late_jobs}</td>
+          <td class="num">${overdueText(d.worst_overdue_hours)} past SLA</td>
+          <td><span class="tag ${d.risk_basis}">${d.risk_basis === "confirmed" ? "confirmed" : "pending match"}</span></td>
         </tr>`).join("")}
       </tbody>
     </table>`;
 }
 
+async function loadDeals() {
+  const basis = $("basis").value;
+  const deals = await api("/api/at-risk" + (basis ? `?basis=${basis}` : ""));
+  for (const biz of ["IFS", "Acquired"]) {
+    const mine = deals.filter((d) => d.business === biz);
+    const total = mine.reduce((n, d) => n + d.amount, 0);
+    $(`riskCount-${biz}`).textContent = `· ${mine.length} deal${mine.length === 1 ? "" : "s"}, ${money.format(total)}`;
+    $(`deals-${biz}`).innerHTML = dealsTable(mine);
+  }
+  document.querySelectorAll("tr[data-deal]").forEach((tr) => tr.addEventListener("click", () => toggleJobs(tr)));
+}
+
+function pipelineCard(p) {
+  const t = p.total;
+  if (!t.deals) return `<div class="biz-name"><span class="tag ${p.business}">${BIZ_LABEL[p.business]}</span></div><div class="empty">No open deals.</div>`;
+  const max = Math.max(...p.by_stage.map((s) => s.amount), 1);
+  const bars = p.by_stage.map((s) => `
+    <div class="bar-row">
+      <div class="bar-label">${esc(s.stage)}<div class="sub">${s.deals} deal${s.deals === 1 ? "" : "s"}</div></div>
+      <div class="bar"><div class="fill" style="width:${(100 * s.amount / max).toFixed(1)}%">
+        <div class="risk" style="width:${s.amount ? (100 * s.at_risk_amount / s.amount).toFixed(1) : 0}%"></div></div></div>
+      <div class="bar-value">${moneyShort(s.amount)}${s.at_risk_amount ? `<div class="sub bad">${moneyShort(s.at_risk_amount)} at risk</div>` : ""}</div>
+    </div>`).join("");
+  const cell = (c) => c.deals ? `${moneyShort(c.amount)}<div class="sub">${c.deals}${c.at_risk_deals ? ` · <span class="bad">${c.at_risk_deals} at risk</span>` : ""}</div>` : '<span class="sub">–</span>';
+  const table = `
+    <table class="compact">
+      <thead><tr><th>Type</th>${p.stages.map((s) => `<th class="num">${esc(s)}</th>`).join("")}<th class="num">Total</th></tr></thead>
+      <tbody>${p.by_type.map((ty) => `<tr><td>${esc(ty.type)}</td>${ty.cells.map((c) => `<td class="num">${cell(c)}</td>`).join("")}<td class="num"><b>${cell(ty)}</b></td></tr>`).join("")}</tbody>
+    </table>`;
+  return `
+    <div class="biz-name"><span class="tag ${p.business}">${BIZ_LABEL[p.business]}</span></div>
+    <div class="big">${money.format(t.amount)}</div>
+    <div class="sub">${t.deals} open deals · <span class="bad">${money.format(t.at_risk_amount)} at risk</span> (${t.amount ? Math.round(100 * t.at_risk_amount / t.amount) : 0}%)</div>
+    <div class="bars">${bars}</div>
+    ${table}`;
+}
+
+async function loadPipeline() {
+  const rows = await api("/api/pipeline");
+  for (const p of rows) $(`pipe-${p.business}`).innerHTML = pipelineCard(p);
+}
+
+async function toggleJobs(tr) {
+  if (tr.nextElementSibling && tr.nextElementSibling.classList.contains("detail")) { tr.nextElementSibling.remove(); return; }
+  const jobs = await api(`/api/at-risk/${encodeURIComponent(tr.dataset.deal)}/jobs`);
+  const row = document.createElement("tr");
+  row.className = "detail";
+  row.innerHTML = `<td colspan="7"><b>Why:</b> ${jobs.map((j) => `${esc(j.title)} <span class="mono">${esc(j.job)}</span>
+    for ${esc(j.ops_account)}, ${overdueText(j.overdue_hours)} past SLA, linked by ${esc(j.link)}`).join("<br>")}</td>`;
+  tr.after(row);
+}
+
+async function loadTrend() {
+  const rows = await api("/api/trend?days=14");
+  const days = [...new Set(rows.map((r) => r.day))].sort().reverse().slice(0, 10);
+  if (!days.length) { $("trend").innerHTML = `<div class="empty">No snapshots yet.</div>`; return; }
+  const get = (day, biz, metric) => rows.find((r) => r.day === day && r.business === biz && r.metric === metric);
+  const cell = (r, fmt) => r ? `${fmt(r.value)}${r.origin === "rebuilt" ? ' <span class="sub" title="Rebuilt from job timestamps">(rebuilt)</span>' : ""}` : '<span class="sub">–</span>';
+  $("trend").innerHTML = `
+    <table>
+      <thead><tr><th>Day (UTC)</th><th class="num">IFS at risk</th><th class="num">Acquired at risk</th><th class="num">IFS late jobs</th><th class="num">Acquired late jobs</th><th class="num">Unmatched (Acq.)</th></tr></thead>
+      <tbody>${days.map((d) => `<tr>
+        <td>${d}</td>
+        <td class="num">${cell(get(d, "IFS", "revenue_at_risk"), money.format)}</td>
+        <td class="num">${cell(get(d, "Acquired", "revenue_at_risk"), money.format)}</td>
+        <td class="num">${cell(get(d, "IFS", "late_jobs"), (v) => v)}</td>
+        <td class="num">${cell(get(d, "Acquired", "late_jobs"), (v) => v)}</td>
+        <td class="num">${cell(get(d, "Acquired", "unmatched_pct"), (v) => v + "%")}</td>
+      </tr>`).join("")}</tbody>
+    </table>`;
+}
+
+// --- chat -------------------------------------------------------------------------
+const SUGGESTIONS = [
+  "How much revenue is at risk in each business?",
+  "Break down the Acquired company's pipeline by stage.",
+  "What is the biggest deal at risk, and why?",
+  "How much more would be at risk if pending matches were confirmed?",
+  "Is the data fresh right now?",
+  "Which customers have the most late jobs?",
+];
+const chatHistory = [];
+
+function md(text) {
+  // Tiny, safe markdown: escape first, then **bold**, `code`, and "- " bullets.
+  const lines = esc(text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").split("\n");
+  let html = "", inList = false;
+  for (const l of lines) {
+    const m = l.match(/^\s*[-*•]\s+(.*)/);
+    if (m) { if (!inList) { html += "<ul>"; inList = true; } html += `<li>${m[1]}</li>`; continue; }
+    if (inList) { html += "</ul>"; inList = false; }
+    html += l.trim() ? `<p>${l}</p>` : "";
+  }
+  return html + (inList ? "</ul>" : "");
+}
+
+function addMsg(role, html) {
+  const div = document.createElement("div");
+  div.className = `msg ${role}`;
+  div.innerHTML = html;
+  $("chat").appendChild(div);
+  $("chat").scrollTop = $("chat").scrollHeight;
+  return div;
+}
+
+function toolTrace(r) {
+  if (!r.tool_calls.length) return "";
+  const items = r.tool_calls.map((c) => `<li><code>${esc(c.tool)}</code> ${c.error ? '<span class="tag failed">error</span>' : ""}
+    <span class="mono sub">${esc(JSON.stringify(c.input))}</span></li>`).join("");
+  return `<details class="trace"><summary>How I got this: ${r.tool_calls.length} database lookup${r.tool_calls.length === 1 ? "" : "s"}
+    · ${esc(r.model)} · ${r.usage.input_tokens + r.usage.output_tokens} tokens</summary><ul>${items}</ul>
+    <div class="sub mono">trace ${esc(r.trace_id)}</div></details>`;
+}
+
+async function ask(q) {
+  q = q.trim();
+  if (!q) return;
+  $("askInput").value = "";
+  $("suggest").innerHTML = "";
+  addMsg("user", esc(q));
+  const pending = addMsg("bot", '<span class="sub">Looking it up…</span>');
+  $("askBtn").disabled = true;
+  try {
+    const r = await api("/api/ask", { method: "POST", body: JSON.stringify({ question: q, history: chatHistory.slice(-8) }) });
+    if (!r || r.detail) throw new Error((r && r.detail) || "No answer");
+    pending.innerHTML = md(r.answer) + toolTrace(r);
+    chatHistory.push({ role: "user", content: q }, { role: "assistant", content: r.answer });
+  } catch (e) {
+    pending.innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  } finally {
+    $("askBtn").disabled = false;
+    $("askInput").focus();
+  }
+}
+
+async function initChat() {
+  const st = await api("/api/ask/status");
+  $("askModel").textContent = st.enabled ? `· ${st.model}, reads the same views as this page` : "· off";
+  if (!st.enabled) {
+    $("chat").innerHTML = `<div class="empty">The assistant is off. Set <code>ANTHROPIC_API_KEY</code> on the server to turn it on.</div>`;
+    $("askInput").disabled = $("askBtn").disabled = true;
+    return;
+  }
+  $("suggest").innerHTML = SUGGESTIONS.map((s) => `<button type="button" class="ghost chipbtn">${esc(s)}</button>`).join("");
+  document.querySelectorAll("#suggest button").forEach((b) => b.addEventListener("click", () => ask(b.textContent)));
+}
+
+$("askForm").addEventListener("submit", (e) => { e.preventDefault(); ask($("askInput").value); });
+$("askClear").addEventListener("click", () => { chatHistory.length = 0; $("chat").innerHTML = ""; initChat(); });
+initChat().catch(() => {});
+
 async function refresh() {
-  try {
-    const [summary, stalled] = await Promise.all([
-      api("/pipeline/summary"),
-      api(`/deals/stalled?days=${$("days").value}`),
-    ]);
-    renderSummary(summary);
-    renderStalled(stalled);
-  } catch (e) {
-    $("fresh").textContent = `Could not load data: ${e.message}`;
-    $("fresh").className = "fresh error";
-  }
+  try { await Promise.all([loadSummary(), loadPipeline(), loadDeals(), loadTrend()]); }
+  catch (e) { toast("Could not load: " + e.message); }
 }
 
-async function sync() {
-  const btn = $("syncBtn");
-  btn.disabled = true;
-  btn.textContent = "Syncing…";
-  try {
-    let r;
-    try {
-      r = await api("/sync", { method: "POST" });
-    } catch (e) {
-      if (e.status !== 401) throw e;
-      const key = prompt("This server needs the admin key to run a sync:");
-      if (!key) return;
-      r = await api("/sync", { method: "POST", headers: { "X-Admin-Key": key } });
-    }
-    toast(`Sync ${r.status}: ${r.fetched} fetched, ${r.inserted} new, ${r.updated} updated`);
-    await refresh();
-  } catch (e) {
-    toast(`Sync failed: ${e.message}`);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Sync now";
-  }
-}
-
-async function ask(e) {
-  e.preventDefault();
-  const q = $("question").value.trim();
-  if (q.length < 3) return;
-  const btn = $("askBtn");
-  const box = $("answerBox");
-  btn.disabled = true;
-  btn.textContent = "Thinking…";
-  box.innerHTML = `<div class="answer sub">Looking it up…</div>`;
-  try {
-    const r = await api("/ask", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question: q }),
-    });
-    box.innerHTML = `
-      <div class="answer">${esc(r.answer)}</div>
-      <div class="meta">
-        <span>Deals used: ${r.sources.length ? r.sources.map((s) => `#${esc(s)}`).join(", ") : "none"}</span>
-        <span>Data as of: ${esc(r.as_of ?? "unknown")}</span>
-        <span>Model: ${esc(r.model)}</span>
-        <span>Trace: <code>${esc(r.trace_id)}</code></span>
-      </div>`;
-  } catch (err) {
-    const msg = err.status === 503
-      ? "The assistant isn't set up on this server yet (no ANTHROPIC_API_KEY). The dashboard above still works."
-      : `Something went wrong: ${err.message}`;
-    box.innerHTML = `<div class="answer error">${esc(msg)}</div>${err.traceId ? `<div class="meta">Trace: <code>${esc(err.traceId)}</code></div>` : ""}`;
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Ask";
-  }
-}
-
-$("owner").addEventListener("change", refresh);
-$("days").addEventListener("change", refresh);
-$("syncBtn").addEventListener("click", sync);
-$("askForm").addEventListener("submit", ask);
-$("question").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("askForm").requestSubmit(); }
-});
-document.querySelectorAll(".examples button").forEach((b) =>
-  b.addEventListener("click", () => { $("question").value = b.textContent; $("askForm").requestSubmit(); }));
-
+$("basis").addEventListener("change", loadDeals);
+$("live").checked = Live.on();
+$("live").addEventListener("change", (e) => { Live.set(e.target.checked); e.target.checked ? Live.start(refresh) : Live.stop(); });
+$("nav").innerHTML = navHtml("dash", 0);
 refresh();
+if (Live.on()) Live.start(refresh);
+setInterval(() => { if (!Live.on()) refresh(); }, 30000);
 </script>
 </body>
 </html>

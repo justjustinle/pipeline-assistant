@@ -1,23 +1,36 @@
-# Local run with Postgres, same as Azure:  docker compose up --build
+# Full local stack on Postgres:  docker compose up --build   then open http://localhost:8000
+# db      - one Postgres server holding the three databases (dashboard, sim sources, jobs app)
+# api     - the dashboard + mock source APIs
+# worker  - the scheduled sync: one cycle a minute, nightly reconciliation
 services:
   db:
     image: postgres:16
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
-      POSTGRES_DB: pipeline
+      POSTGRES_DB: dashboard
+    volumes:
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
     ports: ["5432:5432"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app -d pipeline"]
+      test: ["CMD-SHELL", "pg_isready -U app -d dashboard"]
       interval: 3s
       retries: 10
 
   api:
     build: .
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://app:app@db:5432/pipeline
+    environment: &env
+      DATABASE_URL: postgresql://app:app@db:5432/dashboard
+      SIM_DATABASE_URL: postgresql://app:app@db:5432/sim_sources
+      JOBS_DATABASE_URL: postgresql://app:app@db:5432/jobs_app
+      JOBS_READER_DATABASE_URL: postgresql://jobs_reader:reader@db:5432/jobs_app
     ports: ["8000:8000"]
     depends_on:
-      db:
-        condition: service_healthy
+      db: { condition: service_healthy }
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    environment: *env
+    depends_on:
+      db: { condition: service_healthy }

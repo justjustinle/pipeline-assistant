@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operations · IFS exec dashboard</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="row">
+    <h1>Operations</h1>
+    <nav id="nav"></nav>
+  </div>
+  <div class="row">
+    <div class="fresh-row" id="fresh"></div>
+    <label class="toggle"><input type="checkbox" id="live"> Live</label>
+  </div>
+</header>
+
+<main>
+  <section class="grid2">
+    <div class="card">
+      <h2>Run the pipeline</h2>
+      <div class="row">
+        <button id="btnCycle">Run one cycle now</button>
+        <button class="ghost" id="btnReconcile" title="Lists every ID at each source and soft-deletes rows that have gone">Nightly reconciliation now</button>
+        <button class="ghost" id="btnRebuild" title="Back-fills late-job counts for past days from job timestamps">Rebuild history</button>
+      </div>
+      <p class="sub" id="cycleResult">A cycle = simulate one minute of activity, sync each source (incremental), match accounts, snapshot metrics.</p>
+    </div>
+    <div class="card">
+      <h2>Break things (simulation)</h2>
+      <div class="grid2" style="gap:10px">
+        <label class="sub">Rate limits (429) on API calls
+          <select id="rate429"><option value="0">Off</option><option value="0.2">20% of calls</option><option value="0.5">50% of calls</option></select></label>
+        <label class="sub">Broken records written per tick
+          <select id="badRate"><option value="0">None</option><option value="0.15">Sometimes (15%)</option><option value="0.6">Often (60%)</option></select></label>
+        <label class="sub">Source outage
+          <select id="outage"><option value="none">None</option><option value="salesforce">Salesforce API down</option><option value="ifs">IFS Cloud API down</option><option value="jobs_app">Jobs app VPN down</option></select></label>
+        <div class="row" style="align-items:flex-end"><button class="ghost" id="btnBurst">Next 3 calls get 429</button></div>
+      </div>
+      <p class="sub">Try an outage, then watch that source's chip turn red once it passes the 5-minute freshness target, while the others stay fresh.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span>Quarantine <span class="sub" id="qCount"></span></span><span class="sub">Bad records wait here; the pipeline keeps going. Fixed at source → picked up and released.</span></h2>
+    <div id="quarantine"></div>
+  </section>
+
+  <section class="card">
+    <h2>Sync runs <span class="sub">newest first</span></h2>
+    <div id="runs"></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>Watermarks</h2><div id="state"></div></div>
+    <div class="card"><h2>Locks</h2><div id="locks"></div>
+      <p class="note">One lease per source. A second run that finds the lease held records "skipped" and exits. A lease older than the TTL is treated as abandoned.</p>
+      <div class="row"><button class="danger" id="btnReset">Reset all data</button><span class="sub">Wipes and re-seeds all three systems</span></div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="/static/common.js"></script>
+<script>
+const t = (iso) => iso ? utc(iso).toLocaleTimeString() : "–";
+const td = (iso) => iso ? utc(iso).toLocaleString() : "–";
+
+async function load() {
+  const o = await api("/api/ops");
+  renderFreshness($("fresh"), o.freshness, o.target_minutes);
+  const pending = (await api("/api/links?status=pending")).length;
+  $("nav").innerHTML = navHtml("ops", pending);
+  if (o.chaos) {
+    $("rate429").value = String(o.chaos.rate_429);
+    $("badRate").value = String(o.chaos.bad_record_rate);
+    $("outage").value = o.chaos.outage || "none";
+  }
+  $("qCount").textContent = `(${o.quarantine.length} open)`;
+  $("quarantine").innerHTML = o.quarantine.length ? `
+    <table><thead><tr><th>Source</th><th>Record</th><th>Why</th><th>First seen</th></tr></thead><tbody>
+    ${o.quarantine.map((q) => `<tr><td>${esc(SOURCE_LABEL[q.source])} / ${esc(q.entity)}</td><td class="mono">${esc(q.source_id)}</td>
+      <td>${esc(q.errors)}</td><td>${td(q.first_seen_at)}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">Nothing quarantined.</div>`;
+  if (o.recently_resolved.length) {
+    $("quarantine").innerHTML += `<p class="sub">Recently released: ${o.recently_resolved.map((q) => `${esc(q.entity)} <span class="mono">${esc(q.source_id)}</span>`).join(", ")}</p>`;
+  }
+  $("runs").innerHTML = `
+    <table><thead><tr><th>Started</th><th>Source</th><th>Kind</th><th>Status</th><th class="num">Fetched</th><th class="num">Upserted</th><th class="num">Unchanged</th><th class="num">Quarantined</th><th class="num">Deleted</th><th class="num">Retries</th><th class="num">Secs</th></tr></thead><tbody>
+    ${o.runs.map((r) => `<tr><td>${t(r.started_at)}</td><td>${esc(SOURCE_LABEL[r.source])}</td><td>${r.kind}</td>
+      <td><span class="tag ${r.status}">${r.status}</span>${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}</td>
+      <td class="num">${r.fetched}</td><td class="num">${r.upserted}</td><td class="num">${r.unchanged}</td>
+      <td class="num">${r.quarantined}</td><td class="num">${r.deleted}</td><td class="num">${r.retries}</td><td class="num">${r.seconds ?? "–"}</td></tr>`).join("")}
+    </tbody></table>`;
+  $("state").innerHTML = `
+    <table><thead><tr><th>Feed</th><th>Watermark</th><th>Last success</th><th>Reconciled</th></tr></thead><tbody>
+    ${o.sync_state.map((s) => `<tr><td>${esc(SOURCE_LABEL[s.source])} / ${esc(s.entity)}${s.last_error ? `<div class="err">${esc(s.last_error)}</div>` : ""}</td>
+      <td>${t(s.watermark)}</td><td>${t(s.last_success_at)}</td><td>${td(s.last_reconciled_at)}</td></tr>`).join("")}</tbody></table>`;
+  $("locks").innerHTML = `
+    <table><thead><tr><th>Source</th><th>Held by</th><th>Until</th></tr></thead><tbody>
+    ${o.locks.map((l) => `<tr><td>${esc(SOURCE_LABEL[l.source])}</td><td class="mono">${esc(l.owner ? l.owner.slice(0, 8) : "free")}</td><td>${t(l.locked_until)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+async function chaos(body) {
+  await api("/api/sim/chaos", { method: "POST", body: JSON.stringify(body) });
+  toast("Simulation updated");
+}
+
+async function action(btn, path, msg) {
+  btn.disabled = true;
+  try {
+    const r = await api(path, { method: "POST" });
+    $("cycleResult").textContent = msg(r);
+    await load();
+  } catch (e) { toast("Failed: " + e.message); }
+  finally { btn.disabled = false; }
+}
+
+const summarise = (r) => Object.entries(r.sync).map(([s, v]) =>
+  `${SOURCE_LABEL[s]}: ${v.status}${v.status === "ok" ? ` (${v.fetched} fetched, ${v.upserted} upserted, ${v.quarantined} quarantined${v.retries ? `, ${v.retries} retries` : ""})` : v.error ? " – " + v.error : ""}`).join(" · ") + ` · ${r.seconds}s`;
+
+$("btnCycle").addEventListener("click", (e) => action(e.target, "/api/cycle", summarise));
+$("btnReconcile").addEventListener("click", (e) => action(e.target, "/api/reconcile", (r) =>
+  "Reconciliation: " + ["salesforce", "ifs_cloud", "jobs_app"].map((s) => `${SOURCE_LABEL[s]} ${r[s].status}, ${r[s].deleted} deleted${r[s].error ? " – " + r[s].error : ""}`).join(" · ")));
+$("btnRebuild").addEventListener("click", (e) => action(e.target, "/api/rebuild-history", (r) => `Rebuilt ${r.filled} daily late-job values from job timestamps.`));
+$("btnBurst").addEventListener("click", () => chaos({ fail_next: 3 }));
+$("rate429").addEventListener("change", (e) => chaos({ rate_429: Number(e.target.value) }));
+$("badRate").addEventListener("change", (e) => chaos({ bad_record_rate: Number(e.target.value) }));
+$("outage").addEventListener("change", (e) => chaos({ outage: e.target.value }));
+$("btnReset").addEventListener("click", async (e) => {
+  if (!confirm("Wipe and re-seed all three systems?")) return;
+  const key = prompt("Admin key (leave empty if none is set):") || "";
+  e.target.disabled = true;
+  try { await api("/api/sim/reset", { method: "POST", headers: key ? { "X-Admin-Key": key } : {} }); toast("Reset done"); await load(); }
+  catch (err) { toast("Reset failed: " + err.message); }
+  finally { e.target.disabled = false; }
+});
+$("live").checked = Live.on();
+$("live").addEventListener("change", (e) => { Live.set(e.target.checked); e.target.checked ? Live.start(load) : Live.stop(); });
+$("nav").innerHTML = navHtml("ops", 0);
+load();
+if (Live.on()) Live.start(load);
+setInterval(load, 20000);
+</script>
+</body>
+</html>
