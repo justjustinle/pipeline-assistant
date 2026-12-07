@@ -25,15 +25,6 @@
   </section>
 
   <section>
-    <div class="section-head"><h2>Open pipeline by company</h2>
-      <span class="sub">All open deals, by stage and type. Red = at risk (confirmed links).</span></div>
-    <div class="grid2">
-      <div class="card biz IFS" id="pipe-IFS"><div class="empty">Loading…</div></div>
-      <div class="card biz Acquired" id="pipe-Acquired"><div class="empty">Loading…</div></div>
-    </div>
-  </section>
-
-  <section>
     <div class="section-head"><h2>Deals by company</h2>
       <span class="sub">Click a tab to switch. Click an at-risk deal to see the late jobs behind it.</span></div>
     <div class="stack">
@@ -75,30 +66,48 @@
 <script>
 let summary = null;
 
-function bizCard(b) {
+function bizCard(b, p) {
   const pendingNote = b.unconfirmed_exposure > 0
     ? `<div class="sub">+ ${money.format(b.unconfirmed_exposure)} more if <a href="/review">${b.pending_matches} pending match${b.pending_matches === 1 ? "" : "es"}</a> are confirmed</div>`
     : `<div class="sub">No pending matches affect this number</div>`;
+  const pipe = p.total;
+  const share = pipe.amount ? Math.round(100 * b.revenue_at_risk / pipe.amount) : 0;
   return `
-    <div class="biz-name"><span class="tag ${b.business}">${b.business === "IFS" ? "IFS" : "Acquired company"}</span></div>
-    <div class="big">${money.format(b.revenue_at_risk)}</div>
-    <div class="sub">${b.deals_at_risk} renewal/upsell deal${b.deals_at_risk === 1 ? "" : "s"} on accounts with a job over ${summary.late_after_hours}h past SLA</div>
+    <div class="biz-name"><span class="tag ${b.business}">${BIZ_LABEL[b.business]}</span></div>
+    <div class="headline-label">Revenue at risk</div>
+    <div class="big bad">${money.format(b.revenue_at_risk)}</div>
+    <div class="sub">${b.deals_at_risk} renewal/upsell deal${b.deals_at_risk === 1 ? "" : "s"} on accounts with a job over ${summary.late_after_hours}h past SLA
+      · ${share}% of open pipeline</div>
     ${pendingNote}
-    <div class="kpis">
-      <div class="kpi"><div class="label">Open renewal + upsell</div><div class="value">${moneyShort(b.open_renewal_upsell)}</div><div class="sub">${b.open_renewal_upsell_deals} deals</div></div>
+    <div class="kpis kpis4">
+      <div class="kpi"><div class="label">Open pipeline</div><div class="value">${moneyShort(pipe.amount)}</div><div class="sub">${pipe.deals} deals, all types</div></div>
+      <div class="kpi"><div class="label">…of which renewal + upsell</div><div class="value">${moneyShort(b.open_renewal_upsell)}</div><div class="sub">${b.open_renewal_upsell_deals} deals; the only kind that can be at risk</div></div>
       <div class="kpi"><div class="label">Jobs >${summary.late_after_hours}h past SLA</div><div class="value">${b.late_jobs}</div><div class="sub">of ${b.open_jobs} open</div></div>
-      <div class="kpi"><div class="label">Unmatched customers</div><div class="value">${b.unmatched_pct}%</div><div class="sub">${b.unmatched_accounts} of ${b.ops_accounts} not linked to a confirmed sales account</div></div>
-    </div>`;
+      <div class="kpi"><div class="label">Unmatched customers</div><div class="value">${b.unmatched_pct}%</div><div class="sub">${b.unmatched_accounts} of ${b.ops_accounts} not linked to a sales account</div></div>
+    </div>
+    <details class="pipe" ${pipeOpen ? "open" : ""}>
+      <summary>Open pipeline by stage and type</summary>
+      ${pipelineDetail(p)}
+    </details>`;
 }
 
+let pipeOpen = localStorage.getItem("pipeOpen") !== "closed";
+document.addEventListener("toggle", (e) => {
+  if (!e.target.matches?.("details.pipe")) return;
+  pipeOpen = e.target.open;
+  localStorage.setItem("pipeOpen", pipeOpen ? "open" : "closed");
+  document.querySelectorAll("details.pipe").forEach((d) => { d.open = pipeOpen; });
+}, true);
+
 async function loadSummary() {
-  summary = await api("/api/summary");
+  const [sum, pipeline] = await Promise.all([api("/api/summary"), api("/api/pipeline")]);
+  summary = sum;
   const order = ["IFS", "Acquired"];
   const cards = document.querySelectorAll("#businesses .biz");
   order.forEach((name, i) => {
     const b = summary.businesses.find((x) => x.business === name);
     cards[i].className = `card biz ${name}`;
-    cards[i].innerHTML = bizCard(b);
+    cards[i].innerHTML = bizCard(b, pipeline.find((x) => x.business === name));
   });
   renderFreshness($("fresh"), summary.freshness, summary.target_minutes);
   const pending = summary.businesses.reduce((n, b) => n + b.pending_matches, 0);
@@ -242,9 +251,9 @@ document.addEventListener("click", (e) => {
   }
 });
 
-function pipelineCard(p) {
+function pipelineDetail(p) {
   const t = p.total;
-  if (!t.deals) return `<div class="biz-name"><span class="tag ${p.business}">${BIZ_LABEL[p.business]}</span></div><div class="empty">No open deals.</div>`;
+  if (!t.deals) return `<div class="empty">No open deals.</div>`;
   const max = Math.max(...p.by_stage.map((s) => s.amount), 1);
   const bars = p.by_stage.map((s) => `
     <div class="bar-row">
@@ -260,16 +269,9 @@ function pipelineCard(p) {
       <tbody>${p.by_type.map((ty) => `<tr><td>${esc(ty.type)}</td>${ty.cells.map((c) => `<td class="num">${cell(c)}</td>`).join("")}<td class="num"><b>${cell(ty)}</b></td></tr>`).join("")}</tbody>
     </table>`;
   return `
-    <div class="biz-name"><span class="tag ${p.business}">${BIZ_LABEL[p.business]}</span></div>
-    <div class="big">${money.format(t.amount)}</div>
-    <div class="sub">${t.deals} open deals · <span class="bad">${money.format(t.at_risk_amount)} at risk</span> (${t.amount ? Math.round(100 * t.at_risk_amount / t.amount) : 0}%)</div>
+    <div class="sub">Bar = open value in each stage; red = the part at risk.</div>
     <div class="bars">${bars}</div>
     ${table}`;
-}
-
-async function loadPipeline() {
-  const rows = await api("/api/pipeline");
-  for (const p of rows) $(`pipe-${p.business}`).innerHTML = pipelineCard(p);
 }
 
 async function toggleJobs(tr) {
@@ -389,7 +391,7 @@ $("askClear").addEventListener("click", () => { chatHistory.length = 0; $("chat"
 initChat().catch(() => {});
 
 async function refresh() {
-  try { await Promise.all([loadSummary(), loadPipeline(), loadDeals(), loadJobs(), loadTrend()]); }
+  try { await Promise.all([loadSummary(), loadDeals(), loadJobs(), loadTrend()]); }
   catch (e) { toast("Could not load: " + e.message); }
 }
 

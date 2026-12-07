@@ -52,7 +52,7 @@ including the read-only jobs app user: `docker compose up --build`.
 | Data no more than 5 minutes old | `FRESHNESS_TARGET_MINUTES`, `metrics.freshness()` | Freshness chips top right; one per source |
 | IFS and the acquired company side by side | `business` column on every row; `v_business_summary` | The two cards on `/` |
 | Revenue at risk definition | `v_deals_at_risk` in `app/views.py` | Click a deal row: it lists the late jobs and the link that connects them |
-| Open pipeline per company, by stage and type | `v_pipeline`, `metrics.pipeline` | "Open pipeline by company": stage bars (red = at risk) and a type × stage table |
+| Open pipeline per company, by stage and type | `v_pipeline`, `metrics.pipeline` | Inside each company card: "Open pipeline by stage and type" (bars, red = at risk; type × stage table). One headline per company: revenue at risk |
 | Every deal in one status: at risk, pending match, on track, won, lost | `v_deal_status` | "Deals by company": click the tabs; the header shows win rate |
 | Every job against its SLA: open/done × on time/over | `v_job_status` | "Service jobs vs SLA": click the tabs; jobs over 48h are tagged "puts revenue at risk" |
 | 30 execs, read-only, Entra ID | **Not built.** See "Limitations" | |
