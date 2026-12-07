@@ -111,3 +111,9 @@ table.compact th, table.compact td { padding: 6px 4px; }
 .tab .count { font-variant-numeric: tabular-nums; font-weight: 600; }
 .tab .tab-sub { font-size: 12px; opacity: .8; font-weight: 400; }
 .more { text-align: center; margin-top: 10px; }
+.headline-label { margin-top: 8px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.big.bad { color: var(--bad); }
+.kpis4 { grid-template-columns: repeat(2, 1fr); }
+details.pipe { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+details.pipe > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+details.pipe .bars { border-top: 0; padding-top: 0; margin-top: 10px; }
